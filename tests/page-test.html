@@ -162,6 +162,214 @@ test("a second file while the question is open is ignored", async w => {
   equal(await answer, false);
 });
 
+// ---------------------------------------------------------------- the catalog
+
+const kitAddress = id => `catalog/kits/${id}.json`;
+const picture = (id, name, artist, kind, paints, complexity, score) => ({ id, name, artist, kind, paints, complexity, score,
+  kit: `kits/${id}.json`, thumb: `thumbs/${id}.jpg`, width: 480, height: 270 });
+const oddName = 'Caf\u00e9 <b>"\u0416"</b> & Co';
+const pictures = [
+  picture("rye-36", "Rye", "Ivan Shishkin", "painting", 36, "medium", 118.8),
+  picture("rye-24", "Rye", "Ivan Shishkin", "painting", 24, "medium", 110.7),
+  picture("sunrise", "Impression, Sunrise", "Claude Monet", "painting", 36, "easy", 60.3),
+  picture("roofs", "Rooftops", "", "photograph", 36, "medium", 104.7),
+  picture("cafe", oddName, "Zo\u00eb", "drawing", 12, "hard", 150.2),
+];
+
+// Answers the page's requests: the catalog, and the kit of two regions for every picture. `missing` lists addresses
+// that do not exist, and `slow` holds a promise to wait for by address. Returns the list of addresses asked for.
+function withCatalog(w, { missing = [], slow = {}, list = pictures } = {}) {
+  const asked = [];
+  w.fetch = async address => {
+    asked.push(address);
+    if (slow[address]) await slow[address];
+    if (missing.includes(address)) return { ok: false, status: 404, text: async () => "<html>not found" };
+    const content = address === "catalog/catalog.en.json"
+      ? JSON.stringify({ format: "paint-catalog", version: 1, language: "en", pictures: list }) : twoRegionKit();
+    return { ok: true, status: 200, text: async () => content, json: async () => JSON.parse(content) };
+  };
+  return asked;
+}
+function later() {
+  let arrive;
+  const promise = new Promise(done => arrive = done);
+  return { promise, arrive };
+}
+const shown = element => element.getClientRects().length > 0;
+const cards = w => [...w.document.querySelectorAll("#gallery .card")].map(card => card.dataset.id);
+const card = (w, id) => w.document.querySelector(`#gallery [data-id="${id}"]`);
+const press = (w, target, key) => target.dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+async function openedCatalog(w, answers) {
+  const asked = withCatalog(w, answers);
+  by(w, "choose").click();
+  await until(() => cards(w).length > 0);
+  return asked;
+}
+
+test("the page starts without the catalog", async w => {
+  equal(shown(by(w, "catalog")), false);
+  equal(shown(by(w, "empty")), true);
+  equal(w.performance.getEntriesByType("resource").filter(r => r.name.includes("catalog/")).length, 0);
+});
+
+test("the start page leads to the catalog", async w => {
+  withCatalog(w);
+  by(w, "chooseStart").click();
+  await until(() => cards(w).length === 5);
+});
+
+test("the catalog shows its pictures, easiest first", async w => {
+  await openedCatalog(w);
+  equal(cards(w), ["sunrise", "roofs", "rye-24", "rye-36", "cafe"]);
+  equal(text(w, "count"), "5 pictures");
+  for (const part of ["Impression, Sunrise", "Claude Monet", "36 paints", "Easy", "Painting"])
+    if (!card(w, "sunrise").textContent.includes(part)) throw new Error(`${part} is missing on the card`);
+  equal(card(w, "sunrise").querySelector("img").getAttribute("src"), "catalog/thumbs/sunrise.jpg");
+});
+
+test("the catalog is loaded once", async w => {
+  const asked = await openedCatalog(w);
+  by(w, "closeCatalog").click();
+  by(w, "choose").click();
+  equal(cards(w).length, 5);
+  equal(asked, ["catalog/catalog.en.json"]);
+});
+
+test("names show as written", async w => {
+  await openedCatalog(w);
+  const name = card(w, "cafe").querySelector("strong");
+  equal(name.textContent, oddName);
+  equal(name.children.length, 0);
+});
+
+test("picking opens the kit", async w => {
+  await openedCatalog(w);
+  card(w, "rye-24").click();
+  await until(() => w.eval("kit"));
+  equal(w.eval("kit.name"), "rye-24");
+  equal(text(w, "fileName"), "Rye, Ivan Shishkin");
+  equal(shown(by(w, "catalog")), false);
+  by(w, "choose").click();
+  card(w, "roofs").click();
+  await until(() => w.eval("kit.name") === "roofs");
+  equal(text(w, "fileName"), "Rooftops");
+});
+
+test("picking asks when something is painted", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  paintLeft(w);
+  const asked = await openedCatalog(w);
+  card(w, "rye-24").click();
+  await until(() => by(w, "ask").open);
+  equal(text(w, "askText"), 'You have painted 1 of 2 regions of "one.json". Opening "Rye" discards that.');
+  by(w, "keep").click();
+  await until(() => !shown(by(w, "catalog")));
+  equal(w.eval("kit.name"), "one");
+  equal(asked.length, 1);
+});
+
+test("a missing kit leaves everything as it was", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  await openedCatalog(w, { missing: [kitAddress("rye-24")] });
+  card(w, "rye-24").click();
+  await until(() => text(w, "status").startsWith("Could not open Rye:"));
+  if (!text(w, "status").includes("404")) throw new Error(text(w, "status"));
+  equal(shown(by(w, "catalog")), true);
+  equal(w.eval("kit.name"), "one");
+});
+
+test("the last pick wins", async w => {
+  const rye = later();
+  await openedCatalog(w, { slow: { [kitAddress("rye-24")]: rye.promise } });
+  card(w, "rye-24").click();
+  await pause(50);
+  card(w, "sunrise").click();
+  await until(() => w.eval("kit"));
+  rye.arrive();
+  await pause(100);
+  equal(w.eval("kit.name"), "sunrise");
+});
+
+test("an own kit wins over a slow download", async w => {
+  const rye = later();
+  await openedCatalog(w, { slow: { [kitAddress("rye-24")]: rye.promise } });
+  card(w, "rye-24").click();
+  await pause(50);
+  equal(await openText(w, twoRegionKit(), "own.json"), true);
+  equal(shown(by(w, "catalog")), false);
+  rye.arrive();
+  await pause(100);
+  equal(w.eval("kit.name"), "own");
+});
+
+test("going back to the painting drops a slow download", async w => {
+  const rye = later();
+  await openText(w, twoRegionKit(), "one.json");
+  await openedCatalog(w, { slow: { [kitAddress("rye-24")]: rye.promise } });
+  card(w, "rye-24").click();
+  await pause(50);
+  by(w, "closeCatalog").click();
+  paintLeft(w);
+  rye.arrive();
+  await pause(100);
+  equal(w.eval("kit.name"), "one");
+  equal(w.eval("kit.regions[0].done"), true);
+});
+
+test("a missing catalog can be tried again", async w => {
+  withCatalog(w, { missing: ["catalog/catalog.en.json"] });
+  by(w, "choose").click();
+  await until(() => text(w, "catalogMessage").startsWith("The catalog could not be loaded:"));
+  withCatalog(w);
+  [...by(w, "catalogMessage").querySelectorAll("button")].find(b => b.textContent === "Try again").click();
+  await until(() => cards(w).length === 5);
+  equal(shown(by(w, "catalogMessage")), false);
+});
+
+test("a page from disk explains itself", async w => {
+  const asked = withCatalog(w);
+  w.onDisk = () => true;
+  by(w, "choose").click();
+  await until(() => by(w, "catalogMessage").querySelector("a"));
+  equal(by(w, "catalogMessage").querySelector("a").href, "https://rostsh.github.io/paint-by-numbers-web/");
+  equal(asked.length, 0);
+});
+
+test("closing returns to the painting", async w => {
+  withCatalog(w);
+  by(w, "choose").click();
+  equal(text(w, "closeCatalog"), "Close catalog");
+  press(w, w.document.body, "Escape");
+  equal(shown(by(w, "catalog")), false);
+  await openText(w, twoRegionKit(), "one.json");
+  by(w, "zoomIn").click();
+  const before = w.eval("({ ...view })");
+  by(w, "choose").click();
+  equal(text(w, "closeCatalog"), "Back to painting");
+  press(w, w.document.body, "Escape");
+  equal(shown(by(w, "catalog")), false);
+  equal(w.eval("({ ...view })"), before);
+});
+
+test("the painting tools rest while the catalog is open", async w => {
+  const tools = ["save", "print", "preview", "zoomIn", "fit"], aside = w.document.querySelector("aside");
+  const state = () => [...tools.map(id => shown(by(w, id))), !by(w, "surface").inert, !aside.inert, !by(w, "choose").disabled];
+  await openText(w, twoRegionKit(), "one.json");
+  await openedCatalog(w);
+  equal(state(), Array(8).fill(false));
+  by(w, "closeCatalog").click();
+  equal(state(), Array(8).fill(true));
+});
+
+test("the catalog covers the painting and the palette", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  const area = id => { const r = w.document.querySelector(id).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+  const surface = area("#surface"), aside = area("aside");
+  await openedCatalog(w);
+  equal(area("#surface"), surface);
+  equal(area("#catalog"), [surface[0], surface[1], aside[2], aside[3]]);
+});
+
 runAll();
 </script>
 </body>
