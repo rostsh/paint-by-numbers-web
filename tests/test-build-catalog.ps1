@@ -1,6 +1,6 @@
 # Tests build-catalog.ps1 with made-up kits, in Windows PowerShell 5.1 and, where it is installed, in PowerShell 7.
 [CmdletBinding()]
-param()
+param([string]$Only)      # test this program only, powershell or pwsh; without it both are tested at the same time
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
@@ -113,7 +113,12 @@ $shells = @('powershell')
 if (Get-Command pwsh -ErrorAction SilentlyContinue) { $shells += 'pwsh' }
 
 try {
-  foreach ($shell in $shells) {
+  $jobs = @()
+  if (-not $Only) {
+    $self = $PSCommandPath
+    $jobs = @(foreach ($shell in $shells) { Start-Job { & $using:self -Only $using:shell } })
+  }
+  foreach ($shell in @($Only | Where-Object { $_ })) {
     Test-Case "$shell score and levels" {
       $list = (89, 90, 139, 140 | ForEach-Object { '{"id":"k' + $_ + '","kit":"' + $_ + '.json",' + $plain + '}' }) -join ','
       $kits = @{}; foreach ($n in 89, 90, 139, 140) { $kits["$n.json"] = New-StripeKit $n }
@@ -242,7 +247,8 @@ try {
     }
   }
 
-  if ($shells.Count -lt 2) { 'skipped  same bytes: PowerShell 7 is not installed' }
+  if ($Only) { }
+  elseif ($shells.Count -lt 2) { 'skipped  same bytes: PowerShell 7 is not installed' }
   else {
     Test-Case 'same bytes from both versions' {
       $results = foreach ($shell in $shells) {
@@ -254,7 +260,15 @@ try {
       Assert-Equal $results[1] $results[0] 'files'
     }
   }
+  foreach ($job in $jobs) {
+    $lines = @(Receive-Job $job -Wait | Where-Object { $_ -notmatch '^\d+ passed' })
+    $lines
+    $script:passed += @($lines -match '^ok ').Count
+    $script:failed += @($lines -match '^FAILED ').Count
+    if (-not @($lines -match '^ok ').Count) { $script:failed++; "FAILED  no result from a test run: $($job.State)" }
+  }
 } finally {
+  if ($jobs) { $jobs | Remove-Job -Force }
   if (Test-Path $scratch) { Remove-Item $scratch -Recurse -Force }
 }
 
