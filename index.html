@@ -365,6 +365,7 @@ async function mayReplace(title) {
   $("askText").textContent = `You have painted ${countRegions("done")} of ${countRegions("total")} regions of "${kit.title}". `
     + `Opening "${title}" discards that.`;
   ask.returnValue = "";      // stays empty when Escape closes the question
+  opening++;      // a kit that is still loading must not replace the painting behind the question
   ask.showModal();
   await new Promise(done => ask.addEventListener("close", done, { once: true }));
   if (ask.returnValue === "replace") return true;
@@ -936,6 +937,19 @@ function refresh() {      // everything that depends on the selection or on what
 function say(text) { $("status").textContent = text; }
 
 // ---------------------------------------------------------------- input
+
+// The second click of a double-click is meant for what the first one hit. If something else has come under the
+// pointer since, such as the question or the catalog, that click does nothing.
+let clicked = null;
+window.addEventListener("click", event => {
+  if (!event.detail) return;      // from the keyboard or from a script
+  const target = event.target.closest("label") || event.target;      // a click on a label also clicks its check box
+  const stray = event.detail > 1 && target !== clicked;
+  clicked = target;
+  if (!stray) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
 
 $("open").onclick = $("openStart").onclick = () => $("file").click();
 $("choose").onclick = $("chooseStart").onclick = openCatalog;

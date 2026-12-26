@@ -199,6 +199,9 @@ const shown = element => element.getClientRects().length > 0;
 const cards = w => [...w.document.querySelectorAll("#gallery .card")].map(card => card.dataset.id);
 const card = (w, id) => w.document.querySelector(`#gallery [data-id="${id}"]`);
 const press = (w, target, key) => target.dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+// One click of the mouse. `count` is 2 for the second click of a double-click.
+const clickOf = (w, target, count) =>
+  target.dispatchEvent(new w.MouseEvent("click", { detail: count, bubbles: true, cancelable: true }));
 async function openedCatalog(w, answers) {
   const asked = withCatalog(w, answers);
   by(w, "choose").click();
@@ -314,6 +317,63 @@ test("going back to the painting drops a slow download", async w => {
   await pause(100);
   equal(w.eval("kit.name"), "one");
   equal(w.eval("kit.regions[0].done"), true);
+});
+
+test("a slow download does not replace the painting behind the question", async w => {
+  const rye = later();
+  await openText(w, twoRegionKit(), "one.json");
+  paintLeft(w);
+  await openedCatalog(w, { slow: { [kitAddress("rye-24")]: rye.promise } });
+  card(w, "rye-24").click();
+  await until(() => by(w, "ask").open);
+  by(w, "replace").click();
+  await until(() => text(w, "status").startsWith("Loading"));
+  card(w, "sunrise").click();
+  await until(() => by(w, "ask").open);
+  rye.arrive();
+  await pause(100);
+  by(w, "keep").click();
+  await until(() => !shown(by(w, "catalog")));
+  equal([w.eval("kit.name"), w.eval("kit.regions[0].done"), text(w, "status")], ["one", true, ""]);
+});
+
+test("a double-click on a picture does not answer the question", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  paintLeft(w);
+  await openedCatalog(w);
+  clickOf(w, card(w, "sunrise"), 1);
+  await until(() => by(w, "ask").open);
+  clickOf(w, by(w, "replace"), 2);
+  await pause(100);
+  equal([by(w, "ask").open, w.eval("kit.name")], [true, "one"]);
+  clickOf(w, by(w, "replace"), 1);
+  await until(() => w.eval("kit.name") === "sunrise");
+});
+
+test("a double-click on the start page does not pick a picture", async w => {
+  withCatalog(w);
+  clickOf(w, by(w, "chooseStart"), 1);
+  await until(() => cards(w).length > 0);
+  clickOf(w, card(w, "sunrise"), 2);
+  await pause(100);
+  equal([w.eval("kit"), shown(by(w, "catalog"))], [null, true]);
+});
+
+test("a double-click on one button counts twice", async w => {
+  await openedCatalog(w);
+  by(w, "viewTable").click();
+  clickOf(w, heading(w, "paints"), 1);
+  const once = rows(w);
+  clickOf(w, heading(w, "paints"), 2);
+  equal(rows(w)[0] === once[0], false);
+});
+
+test("a double-click on the text of the check box counts twice", async w => {
+  const label = w.document.querySelector("header label"), box = label.querySelector("input");
+  clickOf(w, box, 1);      // a browser sends every click on the text to the box as well, so the box had the last one
+  equal(box.checked, false);
+  clickOf(w, label, 2);
+  equal(box.checked, true);
 });
 
 test("a missing catalog can be tried again", async w => {
