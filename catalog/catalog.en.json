@@ -1,0 +1,16 @@
+{"format":"paint-catalog","version":1,"language":"en","pictures":[
+{"id":"sunrise-36","name":"Impression, Sunrise","artist":"Claude Monet","kind":"painting","paints":36,"complexity":"easy","score":60.3,"kit":"kits/sunrise-36.json","thumb":"thumbs/sunrise-36.jpg","width":480,"height":374},
+{"id":"grand-canal-36","name":"The Grand Canal, Venice","artist":"Claude Monet","kind":"painting","paints":36,"complexity":"easy","score":84.9,"kit":"kits/grand-canal-36.json","thumb":"thumbs/grand-canal-36.jpg","width":480,"height":381},
+{"id":"rye-24","name":"Rye","artist":"Ivan Shishkin","kind":"painting","paints":24,"complexity":"medium","score":110.7,"kit":"kits/rye-24.json","thumb":"thumbs/rye-24.jpg","width":480,"height":270},
+{"id":"rye-36","name":"Rye","artist":"Ivan Shishkin","kind":"painting","paints":36,"complexity":"medium","score":118.8,"kit":"kits/rye-36.json","thumb":"thumbs/rye-36.jpg","width":480,"height":270},
+{"id":"rooks-36","name":"The Rooks Have Come Back","artist":"Alexei Savrasov","kind":"painting","paints":36,"complexity":"hard","score":164.4,"kit":"kits/rooks-36.json","thumb":"thumbs/rooks-36.jpg","width":367,"height":480},
+{"id":"pompeii-48","name":"The Last Day of Pompeii","artist":"Karl Bryullov","kind":"painting","paints":48,"complexity":"medium","score":121.8,"kit":"kits/pompeii-48.json","thumb":"thumbs/pompeii-48.jpg","width":480,"height":337},
+{"id":"golden-autumn-36","name":"Golden Autumn","artist":"Isaac Levitan","kind":"painting","paints":36,"complexity":"medium","score":131.3,"kit":"kits/golden-autumn-36.json","thumb":"thumbs/golden-autumn-36.jpg","width":480,"height":309},
+{"id":"fable-36","name":"Fable","artist":"El Greco","kind":"painting","paints":36,"complexity":"easy","score":85.6,"kit":"kits/fable-36.json","thumb":"thumbs/fable-36.jpg","width":480,"height":372},
+{"id":"bay-of-naples-35","name":"The Bay of Naples","artist":"Ivan Aivazovsky","kind":"painting","paints":35,"complexity":"easy","score":30.9,"kit":"kits/bay-of-naples-35.json","thumb":"thumbs/bay-of-naples-35.jpg","width":480,"height":331},
+{"id":"vico-36","name":"View of Vico near Naples","artist":"Ivan Aivazovsky","kind":"painting","paints":36,"complexity":"easy","score":25.0,"kit":"kits/vico-36.json","thumb":"thumbs/vico-36.jpg","width":480,"height":307},
+{"id":"capri-36","name":"On the Island of Capri. Coastal Cliffs","artist":"Lev Lagorio","kind":"painting","paints":36,"complexity":"easy","score":38.1,"kit":"kits/capri-36.json","thumb":"thumbs/capri-36.jpg","width":480,"height":401},
+{"id":"crimea-35","name":"Crimean Landscape","artist":"Lev Lagorio","kind":"painting","paints":35,"complexity":"easy","score":47.9,"kit":"kits/crimea-35.json","thumb":"thumbs/crimea-35.jpg","width":480,"height":366},
+{"id":"prague-36","name":"Winter in Prague","artist":"ASh","kind":"photograph","paints":36,"complexity":"medium","score":104.7,"kit":"kits/prague-36.json","thumb":"thumbs/prague-36.jpg","width":480,"height":346},
+{"id":"kit-for-president-36","name":"Kit for President","artist":"ASh","kind":"photograph","paints":36,"complexity":"hard","score":152.8,"kit":"kits/kit-for-president-36.json","thumb":"thumbs/kit-for-president-36.jpg","width":360,"height":480}
+]}
