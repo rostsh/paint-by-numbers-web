@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tests of the painting page</title>
+</head>
+<body>
+<!-- Every test loads ../index.html afresh in a frame. test-page.ps1 runs this page in Chrome and Edge. To see it
+     in a browser, start a web server in the folder above and open /tests/page-test.html there. -->
+<pre id="out">running</pre>
+<script>
+"use strict";
+const tests = [];
+const test = (name, body) => tests.push({ name, body });
+
+function equal(actual, expected) {
+  const [a, b] = [actual, expected].map(v => JSON.stringify(v));
+  if (a !== b) throw new Error(`expected ${b}, got ${a}`);
+}
+function starts(text, beginning) {
+  if (!text.startsWith(beginning)) throw new Error(`expected the start "${beginning}", got "${text}"`);
+}
+const pause = ms => new Promise(done => setTimeout(done, ms));
+async function until(condition) {
+  for (let i = 0; i < 150; i++) {
+    if (condition()) return;
+    await pause(20);
+  }
+  throw new Error(`waited in vain for ${condition}`);
+}
+
+// A new page. Its own variables are not properties of the window: read them with w.eval("kit").
+async function freshPage() {
+  for (const old of document.querySelectorAll("iframe")) old.remove();
+  const frame = document.createElement("iframe");
+  frame.width = 1200;
+  frame.height = 800;
+  frame.src = "../index.html";
+  const loaded = new Promise(done => frame.onload = done);
+  document.body.append(frame);
+  await loaded;
+  const w = frame.contentWindow;
+  w.failures = [];
+  w.addEventListener("error", event => w.failures.push(event.message));
+  w.addEventListener("unhandledrejection", event => w.failures.push(String(event.reason)));
+  return w;
+}
+
+async function runAll() {
+  let lines = [], failed = 0;
+  for (const { name, body } of tests) {
+    try {
+      localStorage.clear();
+      const w = await freshPage();
+      await Promise.race([body(w), pause(5000).then(() => { throw new Error("not finished after 5 seconds"); })]);
+      if (w.failures.length) throw new Error(`the page reported: ${w.failures.join("; ")}`);
+      lines.push(`ok      ${name}`);
+    } catch (error) {
+      failed++;
+      lines.push(`FAILED  ${name} - ${error.message}`);
+    }
+  }
+  const report = `${lines.join("\n")}\nDONE ${tests.length - failed} passed, ${failed} failed`;
+  document.getElementById("out").textContent = report;
+  if (location.search) fetch(`/result${location.search}`, { method: "POST", body: report });      // to test-page.ps1
+}
+
+// ---------------------------------------------------------------- help for the tests
+
+// A kit of 200 x 100: paint 1 on the left half, paint 2 on the right half.
+const twoRegionKit = () => JSON.stringify({
+  format: "paint-kit", version: 3, picture: { width: 200, height: 100 }, unit: 0.01,
+  paints: [{ number: 1, name: "Red", color: "#ff0000", recipe: [{ pigment: "Red", parts: 1 }] },
+           { number: 2, name: "Blue", color: "#0000ff", recipe: [{ pigment: "Blue", parts: 1 }] }],
+  arcs: [[10000, 0, 0, 3333, 0, 3334, 0, 3333],
+         [10000, 10000, -3333, 0, -3334, 0, -3333, 0, 0, -3333, 0, -3334, 0, -3333, 3333, 0, 3334, 0, 3333, 0],
+         [10000, 0, 3333, 0, 3334, 0, 3333, 0, 0, 3333, 0, 3334, 0, 3333, -3333, 0, -3334, 0, -3333, 0]],
+  regions: [{ id: 0, kind: "numbered", paint: 1, color: "#ff0000", rings: [[0, 1]], numberBox: null,
+              circle: [50, 50, 50], area: 10000, box: [0, 0, 100, 100], neighbors: [1] },
+            { id: 1, kind: "numbered", paint: 2, color: "#0000ff", rings: [[-1, 2]], numberBox: null,
+              circle: [150, 50, 50], area: 10000, box: [100, 0, 100, 100], neighbors: [0] }],
+});
+
+const by = (w, id) => w.document.getElementById(id);
+const text = (w, id) => by(w, id).textContent;
+const openText = (w, content, name) => {
+  w.CONTENT = content;
+  return w.eval(`openFile(new File([CONTENT], ${JSON.stringify(name)}))`);
+};
+const paintLeft = w => w.eval("selected = kit.paints[0], paint(kit.regions[0])");
+
+// A page with one.json open and its left region painted, and the question about two.json on the screen.
+async function askedAbout(w, content = twoRegionKit(), name = "two.json") {
+  await openText(w, twoRegionKit(), "one.json");
+  paintLeft(w);
+  const answer = openText(w, content, name);
+  await until(() => by(w, "ask").open);
+  return { answer };
+}
+
+// ---------------------------------------------------------------- opening a kit
+
+test("a kit opens without a question when nothing is painted", async w => {
+  equal(await openText(w, twoRegionKit(), "one.json"), true);
+  equal(await openText(w, twoRegionKit(), "two.json"), true);
+  equal(by(w, "ask").open, false);
+  equal(w.eval("kit.name"), "two");
+  equal(text(w, "fileName"), "two.json");
+});
+
+test("Keep painting keeps the painting", async w => {
+  const { answer } = await askedAbout(w);
+  equal(text(w, "askText"), 'You have painted 1 of 2 regions of "one.json". Opening "two.json" discards that.');
+  by(w, "keep").click();
+  equal(await answer, false);
+  equal(w.eval("kit.name"), "one");
+  equal(w.eval("kit.regions[0].done"), true);
+});
+
+test("Open the new picture replaces the painting", async w => {
+  const { answer } = await askedAbout(w);
+  by(w, "replace").click();
+  equal(await answer, true);
+  equal(w.eval("kit.name"), "two");
+  equal(w.eval("kit.regions.some(r => r.done)"), false);
+});
+
+test("Escape in the question keeps the painting", async w => {
+  const { answer } = await askedAbout(w);
+  const ask = by(w, "ask");      // what a browser does on Escape
+  if (ask.dispatchEvent(new w.Event("cancel", { cancelable: true }))) ask.close();
+  equal(await answer, false);
+  equal(w.eval("kit.name"), "one");
+});
+
+test("an earlier answer is not taken for the next one", async w => {
+  const first = await askedAbout(w);
+  by(w, "replace").click();
+  await first.answer;
+  paintLeft(w);
+  const second = openText(w, twoRegionKit(), "three.json");
+  await until(() => by(w, "ask").open);
+  by(w, "ask").close();
+  equal(await second, false);
+  equal(w.eval("kit.name"), "two");
+});
+
+test("a file that is no kit leaves the painting alone", async w => {
+  const { answer } = await askedAbout(w, "{}", "bad.json");
+  by(w, "replace").click();
+  equal(await answer, false);
+  equal(w.eval("kit.name"), "one");
+  equal(w.eval("kit.regions[0].done"), true);
+  starts(text(w, "status"), "Could not open bad.json:");
+});
+
+test("a second file while the question is open is ignored", async w => {
+  const { answer } = await askedAbout(w), question = text(w, "askText");
+  equal(await openText(w, twoRegionKit(), "three.json"), false);
+  equal(text(w, "askText"), question);
+  by(w, "keep").click();
+  equal(await answer, false);
+});
+
+runAll();
+</script>
+</body>
+</html>

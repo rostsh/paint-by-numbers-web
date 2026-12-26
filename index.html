@@ -44,6 +44,11 @@
   .swatch small { font-size: 11px; }
   .swatch[aria-pressed="true"] { outline: 3px solid #111; outline-offset: 2px; }
 
+  dialog { max-width: 430px; padding: 20px 22px; color: inherit; border: 1px solid #888; border-radius: 8px; }
+  dialog::backdrop { background: rgba(0, 0, 0, .4); }
+  dialog p { margin: 0 0 16px; }
+  dialog div { display: flex; justify-content: flex-end; gap: 8px; }
+
   /* The printed pages. On screen they are laid out out of sight, so that the recipes can be measured. */
   #sheet { position: fixed; top: 0; left: -400mm; visibility: hidden; background: #fff; color: #000; }
   #template { display: block; margin: 0 auto; }
@@ -101,6 +106,11 @@
 </aside>
 
 <footer><span id="status" role="status"></span><span id="progress"></span></footer>
+
+<dialog id="ask" aria-labelledby="askText">
+  <p id="askText"></p>
+  <div><button id="keep" autofocus>Keep painting</button><button id="replace">Open the new picture</button></div>
+</dialog>
 
 <div id="sheet" aria-hidden="true">
   <div id="templatePage"><img id="template" alt=""></div>
@@ -254,17 +264,50 @@ function readKit(text) {
   };
 }
 
-async function openFile(file) {
-  if (!file) return;
+// ---------------------------------------------------------------- opening a kit
+
+const countRegions = key => kit.paints.reduce((n, p) => n + p[key], 0);      // of "done" or "total"
+
+// Asks before a painting is replaced. While the question is open, any further request counts as a no.
+async function mayReplace(title) {
+  const ask = $("ask");
+  if (ask.open) return false;
+  if (!kit || !countRegions("done")) return true;
+  $("askText").textContent = `You have painted ${countRegions("done")} of ${countRegions("total")} regions of "${kit.title}". `
+    + `Opening "${title}" discards that.`;
+  ask.returnValue = "";      // stays empty when Escape closes the question
+  ask.showModal();
+  await new Promise(done => ask.addEventListener("close", done, { once: true }));
+  return ask.returnValue === "replace";
+}
+
+// Every way to open a kit leads here. `title` names it in messages, `heading` stands in the header, `name` is
+// the start of the saved picture's file name, and `load` fetches the text. Returns whether the kit is on screen.
+let opening = 0;      // counts the requests: a kit that arrives after a later request is dropped
+async function openKit({ title, heading, name, load }) {
+  if (!await mayReplace(title)) return false;
+  const turn = ++opening;
+  say(`Loading ${title}...`);
   let loaded;
   try {
-    loaded = readKit(await file.text());
+    const text = await load();
+    if (turn !== opening) return false;
+    loaded = readKit(text);
   } catch (error) {
-    say(`Could not open ${file.name}: ${error.message}`);
-    return;
+    if (turn === opening) say(`Could not open ${title}: ${error.message}`);
+    return false;
   }
-  kit = loaded;
-  kit.name = file.name.replace(/\.json$/i, "");
+  showKit(loaded, { title, heading, name });
+  return true;
+}
+
+async function openFile(file) {
+  if (!file) return false;
+  return openKit({ title: file.name, heading: file.name, name: file.name.replace(/\.json$/i, ""), load: () => file.text() });
+}
+
+function showKit(loaded, { title, heading, name }) {
+  kit = Object.assign(loaded, { title, name });
   selected = blink = null;
   previewing = false;
   previewCopy = null;
@@ -276,7 +319,7 @@ async function openFile(file) {
   }
   $("empty").hidden = true;
   $("empty").style.display = "none";
-  $("fileName").textContent = file.name;
+  $("fileName").textContent = heading;
   for (const id of ["zoomIn", "zoomOut", "fit", "print", "preview"]) $(id).disabled = false;
   buildPalette();
   fit();
@@ -352,7 +395,7 @@ function draw() {
 // Drawing all regions takes a few tenths of a second, too long for each step of a zoom or a drag. So they are
 // drawn once per change, and the copy is scaled to the view. Closer up than the copy, few regions are in view.
 function drawPreview(regions, dots) {
-  const done = kit.paints.reduce((n, p) => n + p.done, 0);
+  const done = countRegions("done");
   if (!previewCopy || previewCopy.done !== done)
     previewCopy = { done, picture: paintedPicture(Math.sqrt(16e6 / (kit.width * kit.height))) };
   if (dots * kit.width <= previewCopy.picture.width) {
@@ -625,8 +668,7 @@ function refresh() {      // everything that depends on the selection or on what
   $("highlight").disabled = !selected || previewing;
   $("preview").setAttribute("aria-pressed", previewing);
   $("highlight").setAttribute("aria-pressed", highlighting);
-  const sum = key => kit.paints.reduce((n, p) => n + p[key], 0);
-  $("progress").textContent = `${sum("done")} of ${sum("total")} regions painted`;
+  $("progress").textContent = `${countRegions("done")} of ${countRegions("total")} regions painted`;
   redraw();
 }
 
@@ -636,6 +678,8 @@ function say(text) { $("status").textContent = text; }
 
 $("open").onclick = () => $("file").click();
 $("file").onchange = event => { openFile(event.target.files[0]); event.target.value = ""; };
+$("keep").onclick = () => $("ask").close("keep");
+$("replace").onclick = () => $("ask").close("replace");
 window.addEventListener("dragover", event => event.preventDefault());
 window.addEventListener("drop", event => { event.preventDefault(); openFile(event.dataTransfer.files[0]); });
 
