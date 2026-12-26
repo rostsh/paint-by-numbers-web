@@ -499,8 +499,9 @@ function closeCatalog() {
 }
 
 function pick(picture) {
+  const alike = catalog.filter(p => p.name === picture.name && p.artist === picture.artist).length > 1;
   openKit({
-    title: picture.name, name: picture.id, heading: [picture.name, picture.artist].filter(Boolean).join(", "),
+    title: alike ? `${picture.name} (${picture.paints} paints)` : picture.name, name: picture.id, heading: [picture.name, picture.artist].filter(Boolean).join(", "),
     load: () => fetchText(`catalog/${picture.kit}`),
   });
 }

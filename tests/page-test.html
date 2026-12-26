@@ -264,18 +264,30 @@ test("picking asks when something is painted", async w => {
   const asked = await openedCatalog(w);
   card(w, "rye-24").click();
   await until(() => by(w, "ask").open);
-  equal(text(w, "askText"), 'You have painted 1 of 2 regions of "one.json". Opening "Rye" discards that.');
+  equal(text(w, "askText"), 'You have painted 1 of 2 regions of "one.json". Opening "Rye (24 paints)" discards that.');
   by(w, "keep").click();
   await until(() => !shown(by(w, "catalog")));
   equal(w.eval("kit.name"), "one");
   equal(asked.length, 1);
 });
 
+test("two kits of one picture are told apart by their paints", async w => {
+  await openedCatalog(w);
+  card(w, "rye-24").click();
+  await until(() => w.eval("kit"));
+  equal(text(w, "fileName"), "Rye, Ivan Shishkin");
+  paintLeft(w);
+  by(w, "choose").click();
+  card(w, "rye-36").click();
+  await until(() => by(w, "ask").open);
+  equal(text(w, "askText"), 'You have painted 1 of 2 regions of "Rye (24 paints)". Opening "Rye (36 paints)" discards that.');
+});
+
 test("a missing kit leaves everything as it was", async w => {
   await openText(w, twoRegionKit(), "one.json");
   await openedCatalog(w, { missing: [kitAddress("rye-24")] });
   card(w, "rye-24").click();
-  await until(() => text(w, "status").startsWith("Could not open Rye:"));
+  await until(() => text(w, "status").startsWith("Could not open Rye (24 paints):"));
   if (!text(w, "status").includes("404")) throw new Error(text(w, "status"));
   equal(shown(by(w, "catalog")), true);
   equal(w.eval("kit.name"), "one");
