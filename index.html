@@ -76,6 +76,7 @@
   <label><input id="swatches" type="checkbox" checked> with colour swatches</label>
   <input id="file" type="file" accept=".json" hidden>
   <span id="fileName"></span>
+  <button id="preview" class="toggle" aria-pressed="false" title="Shows only the colours, without lines and numbers" disabled>Preview</button>
   <button id="zoomOut" aria-label="Zoom out" disabled>&minus;</button>
   <span id="zoomText"></span>
   <button id="zoomIn" aria-label="Zoom in" disabled>+</button>
@@ -120,6 +121,8 @@ const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 let kit = null;                      // { width, height, paints, arcs, regions }
 let selected = null;                 // the chosen paint
 let highlighting = false;
+let previewing = false;              // colours only, as in the saved picture
+let previewCopy = null;              // { picture, done }: the preview when that many regions were painted
 let blink = null;                    // { region, on }
 let blinkTimer = 0;
 let view = { scale: 1, x: 0, y: 0 }; // screen = picture * scale + (x, y), in CSS pixels
@@ -263,6 +266,8 @@ async function openFile(file) {
   kit = loaded;
   kit.name = file.name.replace(/\.json$/i, "");
   selected = blink = null;
+  previewing = false;
+  previewCopy = null;
   clearInterval(blinkTimer);
   const byNumber = new Map(kit.paints.map(p => [p.number, p]));
   for (const r of kit.regions) {
@@ -272,7 +277,7 @@ async function openFile(file) {
   $("empty").hidden = true;
   $("empty").style.display = "none";
   $("fileName").textContent = file.name;
-  for (const id of ["zoomIn", "zoomOut", "fit", "print"]) $(id).disabled = false;
+  for (const id of ["zoomIn", "zoomOut", "fit", "print", "preview"]) $(id).disabled = false;
   buildPalette();
   fit();
   say("Pick a colour, then click a region. Zoom in to see the numbers of small regions.");
@@ -332,8 +337,39 @@ function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!kit) return;
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, x * dpr, y * dpr);
-  const area = viewArea(), inner = viewArea(10);
-  const regions = kit.regions.filter(r => overlaps(r.box, area));
+  const area = viewArea(), regions = kit.regions.filter(r => overlaps(r.box, area));
+  if (previewing) drawPreview(regions, scale * dpr); else drawPainting(regions, area);
+
+  if (blink && blink.on) {
+    ctx.fillStyle = ctx.strokeStyle = "#e00000";
+    ctx.lineWidth = 3 / scale;
+    ctx.fill(blink.region.path, "evenodd");
+    ctx.stroke(blink.region.path);
+  }
+  $("zoomText").textContent = `${Math.round(scale * 100)}%`;
+}
+
+// Drawing all regions takes a few tenths of a second, too long for each step of a zoom or a drag. So they are
+// drawn once per change, and the copy is scaled to the view. Closer up than the copy, few regions are in view.
+function drawPreview(regions, dots) {
+  const done = kit.paints.reduce((n, p) => n + p.done, 0);
+  if (!previewCopy || previewCopy.done !== done)
+    previewCopy = { done, picture: paintedPicture(Math.sqrt(16e6 / (kit.width * kit.height))) };
+  if (dots * kit.width <= previewCopy.picture.width) {
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(previewCopy.picture, 0, 0, kit.width, kit.height);
+    return;
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, kit.width, kit.height);
+  ctx.clip();
+  drawColours(ctx, regions, dots);
+  ctx.restore();
+}
+
+function drawPainting(regions, area) {
+  const { scale } = view, inner = viewArea(10);
 
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, kit.width, kit.height);
@@ -366,14 +402,6 @@ function draw() {
     const spot = holds(inner, r.spot) ? r.spot : r.viewSpot;
     if (spot) drawNumber(ctx, r.paint.number, spot, scale, 6, 18);
   }
-
-  if (blink && blink.on) {
-    ctx.fillStyle = ctx.strokeStyle = "#e00000";
-    ctx.lineWidth = 3 / scale;
-    ctx.fill(blink.region.path, "evenodd");
-    ctx.stroke(blink.region.path);
-  }
-  $("zoomText").textContent = `${Math.round(scale * 100)}%`;
 }
 
 const fitScale = () => 0.96 * Math.min(canvas.clientWidth / kit.width, canvas.clientHeight / kit.height);
@@ -454,21 +482,26 @@ function startBlink(region) {
 // The largest picture that Chrome and Edge can make (measured in version 159).
 const MAX_PIXELS = 16384 * 16384, MAX_SIDE = 65535;
 
-// The colours alone, at the full size of the kit or the largest size that fits. Regions that meet cover the
-// pixels of their border only partly, so each region first gets an edge in its own colour. Without it the
-// border would shine through.
-function paintedPicture() {
+// Draws the regions in their colours alone, without lines and numbers. Regions that meet cover the pixels of
+// their border only partly, so each region first gets an edge in its own colour, 3 pixels wide. Without it
+// the border would shine through. `dots` is the number of pixels per unit.
+function drawColours(c, regions, dots) {
+  const colour = r => r.done ? r.paint.color : r.kind === "grey" ? r.color : "#ffffff";
+  c.lineWidth = 3 / dots;
+  c.lineJoin = "round";
+  for (const r of regions) { c.strokeStyle = colour(r); c.stroke(r.path); }
+  for (const r of regions) { c.fillStyle = colour(r); c.fill(r.path, "evenodd"); }
+}
+
+// The painting as a picture, `scale` pixels per unit or as many as fit. The saved one has the size of the kit.
+function paintedPicture(scale = 1) {
   const picture = document.createElement("canvas");
-  const scale = Math.min(1, Math.sqrt(MAX_PIXELS / (kit.width * kit.height)), MAX_SIDE / kit.width, MAX_SIDE / kit.height);
+  scale = Math.min(scale, Math.sqrt(MAX_PIXELS / (kit.width * kit.height)), MAX_SIDE / kit.width, MAX_SIDE / kit.height);
   picture.width = Math.floor(kit.width * scale);
   picture.height = Math.floor(kit.height * scale);
   const c = picture.getContext("2d");
   c.scale(picture.width / kit.width, picture.height / kit.height);
-  c.lineWidth = 3 / scale;
-  c.lineJoin = "round";
-  const color = r => r.done ? r.paint.color : r.color;
-  for (const r of kit.regions) { c.strokeStyle = color(r); c.stroke(r.path); }
-  for (const r of kit.regions) { c.fillStyle = color(r); c.fill(r.path, "evenodd"); }
+  drawColours(c, kit.regions, scale);
   return picture;
 }
 
@@ -589,7 +622,8 @@ function refresh() {      // everything that depends on the selection or on what
   $("fillColour").disabled = !selected || selected.done === selected.total;
   $("fillPicture").disabled = kit.paints.every(p => p.done === p.total);
   $("save").disabled = kit.regions.some(r => r.paint && !r.done && r.kind !== "grey");   // grey areas may stay grey
-  $("highlight").disabled = !selected;
+  $("highlight").disabled = !selected || previewing;
+  $("preview").setAttribute("aria-pressed", previewing);
   $("highlight").setAttribute("aria-pressed", highlighting);
   const sum = key => kit.paints.reduce((n, p) => n + p[key], 0);
   $("progress").textContent = `${sum("done")} of ${sum("total")} regions painted`;
@@ -610,6 +644,11 @@ $("print").onclick = printInstructions;
 $("zoomIn").onclick = () => zoom(1.5);
 $("zoomOut").onclick = () => zoom(1 / 1.5);
 $("fit").onclick = fit;
+$("preview").onclick = () => {
+  previewing = !previewing;
+  say(previewing ? "Preview of what is painted so far. Unpainted regions are white." : "");
+  refresh();
+};
 $("fillColour").onclick = () => fill([selected]);
 $("fillPicture").onclick = () => fill(kit.paints);
 $("highlight").onclick = () => { highlighting = !highlighting; refresh(); };

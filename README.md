@@ -18,6 +18,7 @@ browser and uploads nothing.
 | Find the regions of a colour | Turn on **Highlight**. |
 | Paint all regions of a colour | Choose **Fill colour**. |
 | Paint everything | Choose **Fill entire picture**. |
+| See the painting without lines and numbers | Turn on **Preview**. Unpainted regions are white in it. |
 | Keep the result | Choose **Save picture** once everything except the grey areas is painted. It saves a PNG without lines or numbers. |
 | Paint on paper | Choose **Print instructions**. It prints the template and the recipes for mixing the paints, one page each. Untick **with colour swatches** to print the recipes without them. |
 
