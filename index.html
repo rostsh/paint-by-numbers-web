@@ -54,9 +54,10 @@
   }
   body.choosing .tool { display: none; }
   #filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; }
-  #count { margin-left: auto; color: #555; }
+  .view { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+  #count { color: #555; }
   #filters input, #filters select { padding: 5px 8px; font: inherit; color: inherit; background: #fff; border: 1px solid #aaa; border-radius: 5px; }
-  .switch { display: flex; margin-left: 8px; }
+  .switch { display: flex; }
   .switch button:first-child { border-radius: 5px 0 0 5px; }
   .switch button:last-child { margin-left: -1px; border-radius: 0 5px 5px 0; }
   #catalogMessage, #noMatch { padding: 40px 20px; text-align: center; }
@@ -168,9 +169,11 @@
       <option value="artist">By artist</option>
       <option value="kind">By kind</option>
     </select>
-    <span id="count" role="status"></span>
-    <div class="switch" role="group" aria-label="View">
-      <button id="viewGallery" class="toggle">Gallery</button><button id="viewTable" class="toggle">Table</button>
+    <div class="view">
+      <span id="count" role="status"></span>
+      <div class="switch" role="group" aria-label="View">
+        <button id="viewGallery" class="toggle">Gallery</button><button id="viewTable" class="toggle">Table</button>
+      </div>
     </div>
   </div>
   <div id="catalogMessage" hidden></div>

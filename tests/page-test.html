@@ -507,6 +507,16 @@ test("Escape clears the search first", async w => {
   equal(shown(by(w, "catalog")), false);
 });
 
+test("in a narrow window the number of pictures stays beside the view buttons", async w => {
+  await openedCatalog(w);
+  for (const width of [1200, 900, 700]) {
+    w.frameElement.width = width;
+    const [count, view] = [by(w, "count"), by(w, "viewTable")].map(element => element.getBoundingClientRect());
+    equal([width, count.bottom > view.top && count.top < view.bottom], [width, true]);
+    equal([width, Math.round(by(w, "filters").getBoundingClientRect().right - view.right)], [width, 20]);
+  }
+});
+
 runAll();
 </script>
 </body>
