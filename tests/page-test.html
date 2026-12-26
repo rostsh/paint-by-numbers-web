@@ -370,6 +370,143 @@ test("the catalog covers the painting and the palette", async w => {
   equal(area("#catalog"), [surface[0], surface[1], aside[2], aside[3]]);
 });
 
+// ---------------------------------------------------------------- filters, order and the table
+
+function set(w, id, value) {
+  by(w, id).value = value;
+  equal(by(w, id).value, value);      // a list without this choice would stay empty
+  by(w, id).dispatchEvent(new w.Event("input", { bubbles: true }));
+}
+const choices = (w, id) => [...by(w, id).options].map(option => option.textContent);
+const rows = w => [...w.document.querySelectorAll("#table tbody tr")].map(row => row.dataset.id);
+const heading = (w, key) => w.document.querySelector(`#table [data-by="${key}"]`);
+const without = id => ({ list: pictures.filter(p => p.id !== id) });
+
+test("the search ignores case and accents", async w => {
+  await openedCatalog(w);
+  for (const [typed, found] of [["CAFE", ["cafe"]], ["zoe", ["cafe"]], [" monet ", ["sunrise"]], ["", ["sunrise", "roofs", "rye-24", "rye-36", "cafe"]]]) {
+    set(w, "findText", typed);
+    equal(cards(w), found);
+  }
+});
+
+test("the artists to choose from", async w => {
+  await openedCatalog(w);
+  equal(choices(w, "findArtist"), ["Any artist", "Claude Monet", "Ivan Shishkin", "Zo\u00eb", "No artist given"]);
+  set(w, "findArtist", "Ivan Shishkin");
+  equal(cards(w), ["rye-24", "rye-36"]);
+});
+
+test("pictures without an artist can be chosen", async w => {
+  await openedCatalog(w);
+  set(w, "findArtist", "-");
+  equal(cards(w), ["roofs"]);
+  equal(text(w, "count"), "1 picture");
+});
+
+test("the choice goes when every picture has an artist", async w => {
+  await openedCatalog(w, without("roofs"));
+  equal(choices(w, "findArtist").at(-1), "Zo\u00eb");
+});
+
+test("only kinds and levels that occur are offered", async w => {
+  await openedCatalog(w, without("cafe"));
+  equal(choices(w, "findKind"), ["Any kind", "Painting", "Photograph"]);
+  equal(choices(w, "findComplexity"), ["Any complexity", "Easy", "Medium"]);
+});
+
+test("filters apply together", async w => {
+  await openedCatalog(w);
+  set(w, "findKind", "painting");
+  set(w, "findComplexity", "medium");
+  equal(cards(w), ["rye-24", "rye-36"]);
+  equal(text(w, "count"), "2 pictures");
+});
+
+test("when nothing matches, the filters can be cleared", async w => {
+  await openedCatalog(w);
+  equal(shown(by(w, "noMatch")), false);
+  set(w, "orderBy", "name");
+  set(w, "findArtist", "Claude Monet");
+  set(w, "findText", "picasso");
+  equal([cards(w), shown(by(w, "noMatch")), text(w, "count")], [[], true, "0 pictures"]);
+  by(w, "clearFilters").click();
+  equal(cards(w), ["cafe", "sunrise", "roofs", "rye-24", "rye-36"]);
+  equal([by(w, "findText").value, by(w, "findArtist").value, by(w, "orderBy").value, shown(by(w, "noMatch"))], ["", "", "name", false]);
+});
+
+test("the order by paints", async w => {
+  await openedCatalog(w);
+  set(w, "orderBy", "paints");
+  equal(cards(w), ["cafe", "rye-24", "sunrise", "roofs", "rye-36"]);
+});
+
+test("the order by artist, both ways", async w => {
+  await openedCatalog(w);
+  by(w, "viewTable").click();
+  heading(w, "artist").click();
+  equal(rows(w), ["sunrise", "rye-24", "rye-36", "cafe", "roofs"]);
+  equal(heading(w, "artist").closest("th").getAttribute("aria-sort"), "ascending");
+  equal(by(w, "orderBy").value, "artist");
+  heading(w, "artist").click();
+  equal(rows(w), ["cafe", "rye-24", "rye-36", "sunrise", "roofs"]);
+  equal(heading(w, "artist").closest("th").getAttribute("aria-sort"), "descending");
+  set(w, "orderBy", "score");
+  equal(rows(w), ["sunrise", "roofs", "rye-24", "rye-36", "cafe"]);
+});
+
+test("both views share filters and order", async w => {
+  await openedCatalog(w);
+  equal([shown(by(w, "gallery")), shown(by(w, "table"))], [true, false]);
+  set(w, "findKind", "painting");
+  set(w, "orderBy", "name");
+  by(w, "viewTable").click();
+  equal([shown(by(w, "gallery")), shown(by(w, "table"))], [false, true]);
+  equal(rows(w), ["sunrise", "rye-24", "rye-36"]);
+  const cells = [...w.document.querySelector('#table [data-id="rye-24"]').cells].slice(1).map(cell => cell.textContent);
+  equal(cells, ["Rye", "Ivan Shishkin", "Painting", "24", "Medium"]);
+});
+
+test("the view is remembered", async w => {
+  await openedCatalog(w);
+  by(w, "viewTable").click();
+  const next = await freshPage();
+  withCatalog(next);
+  by(next, "choose").click();
+  await until(() => rows(next).length === 5);
+  equal([shown(by(next, "gallery")), shown(by(next, "table"))], [false, true]);
+});
+
+test("blocked storage is no obstacle", async w => {
+  Object.defineProperty(w, "localStorage", { get() { throw new Error("blocked"); } });
+  await openedCatalog(w);
+  by(w, "viewTable").click();
+  equal(shown(by(w, "table")), true);
+});
+
+test("a row picks once", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  paintLeft(w);
+  const asked = await openedCatalog(w);
+  by(w, "viewTable").click();
+  w.document.querySelector('#table [data-id="rye-24"] button').click();
+  await until(() => by(w, "ask").open);
+  by(w, "replace").click();
+  await until(() => w.eval("kit.name") === "rye-24");
+  await pause(50);
+  equal(by(w, "ask").open, false);
+  equal(asked, ["catalog/catalog.en.json", kitAddress("rye-24")]);
+});
+
+test("Escape clears the search first", async w => {
+  await openedCatalog(w);
+  set(w, "findText", "rye");
+  press(w, by(w, "findText"), "Escape");
+  equal([by(w, "findText").value, cards(w).length, shown(by(w, "catalog"))], ["", 5, true]);
+  press(w, by(w, "findText"), "Escape");
+  equal(shown(by(w, "catalog")), false);
+});
+
 runAll();
 </script>
 </body>

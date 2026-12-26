@@ -55,11 +55,26 @@
   body.choosing .tool { display: none; }
   #filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; }
   #count { margin-left: auto; color: #555; }
-  #catalogMessage { padding: 40px 20px; text-align: center; }
+  #filters input, #filters select { padding: 5px 8px; font: inherit; color: inherit; background: #fff; border: 1px solid #aaa; border-radius: 5px; }
+  .switch { display: flex; margin-left: 8px; }
+  .switch button:first-child { border-radius: 5px 0 0 5px; }
+  .switch button:last-child { margin-left: -1px; border-radius: 0 5px 5px 0; }
+  #catalogMessage, #noMatch { padding: 40px 20px; text-align: center; }
   #gallery {
     overflow-y: auto; padding: 4px 20px 28px; display: grid; align-content: start; gap: 26px 22px;
     grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   }
+  #table { overflow: auto; padding: 0 20px 24px; }
+  #table table { width: 100%; border-collapse: collapse; }
+  #table th { position: sticky; top: 0; padding: 8px 10px; text-align: left; background: #f3f3f2; box-shadow: inset 0 -1px #999; }
+  #table td { padding: 7px 10px; border-bottom: 1px solid #d5d5d2; }
+  #table td:first-child { width: 124px; }
+  #table img { display: block; width: auto; height: auto; max-width: 104px; max-height: 66px; margin: auto; }
+  #table button { padding: 0; font-weight: 600; text-align: left; background: none; border: 0; }
+  #table tbody tr { cursor: pointer; }
+  #table tbody tr:hover { background: #e6e6e3; }
+  th[aria-sort="ascending"] button::after { content: " \25B4"; }
+  th[aria-sort="descending"] button::after { content: " \25BE"; }
   .card { display: flex; flex-direction: column; padding: 0; text-align: left; background: none; border: 0; }
   .card .mat {
     display: grid; place-items: center; width: 100%; height: 196px; margin-bottom: 9px;
@@ -141,9 +156,39 @@
 </aside>
 
 <section id="catalog" aria-label="Catalog" tabindex="-1" hidden>
-  <div id="filters"><span id="count" role="status"></span></div>
+  <div id="filters" hidden>
+    <input id="findText" type="search" placeholder="Find a name or artist" aria-label="Find a name or artist">
+    <select id="findArtist" aria-label="Artist"></select>
+    <select id="findKind" aria-label="Kind"></select>
+    <select id="findComplexity" aria-label="Complexity"></select>
+    <select id="orderBy" aria-label="Order">
+      <option value="score">By complexity</option>
+      <option value="paints">By number of paints</option>
+      <option value="name">By name</option>
+      <option value="artist">By artist</option>
+      <option value="kind">By kind</option>
+    </select>
+    <span id="count" role="status"></span>
+    <div class="switch" role="group" aria-label="View">
+      <button id="viewGallery" class="toggle">Gallery</button><button id="viewTable" class="toggle">Table</button>
+    </div>
+  </div>
   <div id="catalogMessage" hidden></div>
+  <div id="noMatch" hidden>No pictures match these filters. <button id="clearFilters">Clear filters</button></div>
   <div id="gallery"></div>
+  <div id="table" hidden>
+    <table>
+      <thead><tr>
+        <th></th>
+        <th><button data-by="name">Name</button></th>
+        <th><button data-by="artist">Artist</button></th>
+        <th><button data-by="kind">Kind</button></th>
+        <th><button data-by="paints">Paints</button></th>
+        <th><button data-by="score">Complexity</button></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
 </section>
 
 <footer><span id="status" role="status"></span><span id="progress"></span></footer>
@@ -372,12 +417,17 @@ function showKit(loaded, { title, heading, name }) {
 // ---------------------------------------------------------------- the catalog
 
 const SITE = "https://rostsh.github.io/paint-by-numbers-web/";
-const LEVELS = ["easy", "medium", "hard"];
+const KINDS = ["painting", "drawing", "photograph"], LEVELS = ["easy", "medium", "hard"];
 const WORDS = {      // how the codes in the catalog read on the page
   painting: "Painting", drawing: "Drawing", photograph: "Photograph", easy: "Easy", medium: "Medium", hard: "Hard",
 };
 const language = "en";      // of the names in the catalog
+const NO_ARTIST = "-";      // the filter value for pictures without an artist
+const FILTER_FIELDS = { text: "findText", artist: "findArtist", kind: "findKind", complexity: "findComplexity" };
 let catalog = null;         // its pictures, once it is loaded
+let filters = { text: "", artist: "", kind: "", complexity: "" };      // "" lets every picture through
+let order = { by: "score", down: false };
+let layout = "gallery";     // or "table"
 
 function make(tag, className, ...content) {
   const element = document.createElement(tag);
@@ -430,6 +480,9 @@ async function openCatalog() {
     return;
   }
   catalogMessage();
+  try { if (localStorage.getItem("catalog-view") === "table") layout = "table"; } catch { }      // storage can be blocked
+  offerChoices();
+  $("filters").hidden = false;
   renderCatalog();
 }
 
@@ -448,10 +501,54 @@ function pick(picture) {
   });
 }
 
+// Only what occurs in the catalog can be chosen, and every picture can be reached by some choice.
+function offerChoices() {
+  const offer = (id, any, choices) => $(id).replaceChildren(new Option(any, ""), ...choices.map(([value, text]) => new Option(text, value)));
+  const occurring = (key, codes) => codes.filter(code => catalog.some(p => p[key] === code)).map(code => [code, WORDS[code]]);
+  const artists = [...new Set(catalog.map(p => p.artist).filter(Boolean))].sort((a, b) => a.localeCompare(b, language)).map(a => [a, a]);
+  if (catalog.some(p => !p.artist)) artists.push([NO_ARTIST, "No artist given"]);
+  offer("findArtist", "Any artist", artists);
+  offer("findKind", "Any kind", occurring("kind", KINDS));
+  offer("findComplexity", "Any complexity", occurring("complexity", LEVELS));
+}
+
+const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();      // without accents and case
+
+function matches(p) {
+  return plain(`${p.name} ${p.artist}`).includes(plain(filters.text.trim()))
+    && (!filters.artist || (p.artist || NO_ARTIST) === filters.artist)
+    && (!filters.kind || p.kind === filters.kind)
+    && (!filters.complexity || p.complexity === filters.complexity);
+}
+
+// Pictures without an artist come last, and equal ones stand by complexity, whichever way the order goes.
+function compare(a, b) {
+  if (order.by === "artist" && !a.artist !== !b.artist) return a.artist ? -1 : 1;
+  const [x, y] = [a, b].map(p => order.by === "kind" ? WORDS[p.kind] : p[order.by]);
+  const difference = typeof x === "number" ? x - y : x.localeCompare(y, language);
+  return (order.down ? -difference : difference) || a.score - b.score;
+}
+
 function renderCatalog() {
-  const found = [...catalog].sort((a, b) => a.score - b.score);
+  const found = catalog.filter(matches).sort(compare);
   $("gallery").replaceChildren(...found.map(galleryCard));
+  document.querySelector("#table tbody").replaceChildren(...found.map(tableRow));
   $("count").textContent = found.length === 1 ? "1 picture" : `${found.length} pictures`;
+  $("noMatch").hidden = found.length > 0;
+  $("gallery").hidden = !found.length || layout !== "gallery";
+  $("table").hidden = !found.length || layout !== "table";
+  $("viewGallery").setAttribute("aria-pressed", layout === "gallery");
+  $("viewTable").setAttribute("aria-pressed", layout === "table");
+  for (const [key, id] of Object.entries(FILTER_FIELDS)) if ($(id).value !== filters[key]) $(id).value = filters[key];
+  $("orderBy").value = order.by;
+  for (const button of document.querySelectorAll("#table [data-by]"))
+    button.parentElement.setAttribute("aria-sort", button.dataset.by !== order.by ? "none" : order.down ? "descending" : "ascending");
+}
+
+function showAs(name) {
+  layout = name;
+  try { localStorage.setItem("catalog-view", name); } catch { }
+  renderCatalog();
 }
 
 function thumbnail(picture) {
@@ -476,6 +573,15 @@ function galleryCard(picture) {
   card.dataset.id = picture.id;
   card.onclick = () => pick(picture);
   return card;
+}
+
+function tableRow(picture) {
+  const cell = (...content) => make("td", "", ...content);
+  const row = make("tr", "", cell(thumbnail(picture)), cell(make("button", "", picture.name)), cell(picture.artist),
+    cell(WORDS[picture.kind]), cell(String(picture.paints)), cell(levelMark(picture)));
+  row.dataset.id = picture.id;
+  row.onclick = () => pick(picture);      // a click on the button gets here as well
+  return row;
 }
 
 // ---------------------------------------------------------------- the paint surface
@@ -831,7 +937,24 @@ function say(text) { $("status").textContent = text; }
 $("open").onclick = $("openStart").onclick = () => $("file").click();
 $("choose").onclick = $("chooseStart").onclick = openCatalog;
 $("closeCatalog").onclick = closeCatalog;
-window.addEventListener("keydown", event => { if (event.key === "Escape" && !$("ask").open) closeCatalog(); });
+window.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || $("ask").open) return;
+  if (event.target === $("findText") && filters.text) {      // the first Escape only clears the search
+    event.preventDefault();
+    filters.text = "";
+    renderCatalog();
+  } else closeCatalog();
+});
+for (const [key, id] of Object.entries(FILTER_FIELDS))
+  $(id).addEventListener("input", () => { filters[key] = $(id).value; renderCatalog(); });
+$("clearFilters").onclick = () => { filters = { text: "", artist: "", kind: "", complexity: "" }; renderCatalog(); };
+$("orderBy").addEventListener("input", () => { order = { by: $("orderBy").value, down: false }; renderCatalog(); });
+for (const button of document.querySelectorAll("#table [data-by]")) button.onclick = () => {
+  order = { by: button.dataset.by, down: order.by === button.dataset.by && !order.down };
+  renderCatalog();
+};
+$("viewGallery").onclick = () => showAs("gallery");
+$("viewTable").onclick = () => showAs("table");
 $("file").onchange = event => { openFile(event.target.files[0]); event.target.value = ""; };
 $("keep").onclick = () => $("ask").close("keep");
 $("replace").onclick = () => $("ask").close("replace");
