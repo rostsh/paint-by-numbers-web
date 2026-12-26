@@ -19,6 +19,7 @@ browser and uploads nothing.
 | Paint all regions of a colour | Choose **Fill colour**. |
 | Paint everything | Choose **Fill entire picture**. |
 | Keep the result | Choose **Save picture** once everything except the grey areas is painted. It saves a PNG without lines or numbers. |
+| Paint on paper | Choose **Print instructions**. It prints the template and the recipes for mixing the paints, one page each. Untick **with colour swatches** to print the recipes without them. |
 
 Small regions show their number once you zoom in. Hovering over a region also shows its number, at the
 bottom of the window.
@@ -26,6 +27,8 @@ bottom of the window.
 ## Good to know
 
 - There is no undo, and reloading the page starts the picture over.
+- On the printed template, regions too small for a readable number have none. The page tells you how many
+  there are.
 - Browsers limit the size of a picture. A kit with more than about 268 million pixels is saved at the
   largest size that fits.
 

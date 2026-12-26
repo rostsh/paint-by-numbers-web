@@ -43,12 +43,37 @@
   .swatch b { display: block; font-size: 19px; }
   .swatch small { font-size: 11px; }
   .swatch[aria-pressed="true"] { outline: 3px solid #111; outline-offset: 2px; }
+
+  /* The printed pages. On screen they are laid out out of sight, so that the recipes can be measured. */
+  #sheet { position: fixed; top: 0; left: -400mm; visibility: hidden; background: #fff; color: #000; }
+  #template { display: block; margin: 0 auto; }
+  #recipes { width: 190mm; }
+  #recipes h1 { font-size: 1.5em; margin: 0; }
+  #recipes p { margin: .3em 0 .8em; }
+  #recipes ul { list-style: none; margin: 0; padding: 0; columns: 21em; column-gap: 2em; }
+  #recipes li {
+    display: flex; align-items: center; gap: .7em; min-height: 2.5em; padding: .3em 0;
+    break-inside: avoid; border-bottom: .2mm solid #bbb;
+  }
+  #recipes b { flex: none; width: 1.8em; text-align: right; font-size: 1.25em; }
+  #recipes i { flex: none; width: 3.2em; height: 1.8em; border: .2mm solid #555; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  @page { size: portrait; margin: 10mm; }
+  @page wide { size: landscape; margin: 10mm; }
+  @media print {
+    body.printing { display: block; height: auto; background: #fff; }
+    body.printing > :not(#sheet) { display: none; }
+    body.printing #sheet { position: static; visibility: visible; }
+    #templatePage { break-after: page; }
+    #templatePage.wide { page: wide; }
+  }
 </style>
 </head>
 <body>
 <header>
   <button id="open">Open kit...</button>
   <button id="save" title="Available once everything except the grey areas is painted" disabled>Save picture</button>
+  <button id="print" title="Prints the template and the paint recipes, one page each" disabled>Print instructions</button>
+  <label><input id="swatches" type="checkbox" checked> with colour swatches</label>
   <input id="file" type="file" accept=".json" hidden>
   <span id="fileName"></span>
   <button id="zoomOut" aria-label="Zoom out" disabled>&minus;</button>
@@ -75,6 +100,15 @@
 </aside>
 
 <footer><span id="status" role="status"></span><span id="progress"></span></footer>
+
+<div id="sheet" aria-hidden="true">
+  <div id="templatePage"><img id="template" alt=""></div>
+  <div id="recipes">
+    <h1>Paint recipes</h1>
+    <p>The figures in a recipe are parts: 3 Burnt Umber + 1 Titanium White means three parts to one.</p>
+    <ul id="recipeList"></ul>
+  </div>
+</div>
 
 <script>
 "use strict";
@@ -238,7 +272,7 @@ async function openFile(file) {
   $("empty").hidden = true;
   $("empty").style.display = "none";
   $("fileName").textContent = file.name;
-  for (const id of ["zoomIn", "zoomOut", "fit"]) $(id).disabled = false;
+  for (const id of ["zoomIn", "zoomOut", "fit", "print"]) $(id).disabled = false;
   buildPalette();
   fit();
   say("Pick a colour, then click a region. Zoom in to see the numbers of small regions.");
@@ -280,6 +314,18 @@ function redraw() {
   requestAnimationFrame(() => { drawPending = false; draw(); });
 }
 
+// Writes a number in the circle of free room around a spot. The sizes are in pixels. Returns false if the
+// number would be smaller than `least`, which is too small to read.
+function drawNumber(c, number, spot, scale, least, most) {
+  // half a digit is 0.28 em wide and 0.36 em high
+  const pixels = Math.min(0.92 * spot.room * scale / Math.hypot(0.28 * String(number).length, 0.36), most);
+  if (pixels < least) return false;
+  const size = Math.floor(pixels * 2) / 2 / scale;
+  c.font = `${size}px Arial, sans-serif`;
+  c.fillText(number, spot.x, spot.y + 0.36 * size);
+  return true;
+}
+
 function draw() {
   const dpr = window.devicePixelRatio || 1, { scale, x, y } = view;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -318,14 +364,7 @@ function draw() {
   for (const r of regions) {
     if (r.done || !r.spot) continue;
     const spot = holds(inner, r.spot) ? r.spot : r.viewSpot;
-    if (!spot) continue;
-    // Half a digit is 0.28 em wide and 0.36 em high. The number stays within the circle of free room.
-    const digits = String(r.paint.number).length;
-    const pixels = Math.min(0.92 * spot.room * scale / Math.hypot(0.28 * digits, 0.36), 18);
-    if (pixels < 6) continue;                       // too small to read, until the picture is zoomed in
-    const size = Math.floor(pixels * 2) / 2 / scale;
-    ctx.font = `${size}px Arial, sans-serif`;
-    ctx.fillText(r.paint.number, spot.x, spot.y + 0.36 * size);
+    if (spot) drawNumber(ctx, r.paint.number, spot, scale, 6, 18);
   }
 
   if (blink && blink.on) {
@@ -447,6 +486,76 @@ function savePicture() {
   }, "image/png");
 }
 
+// ---------------------------------------------------------------- printing
+
+// Both pages fit A4 and Letter paper with margins of 10 mm.
+const PAGE_LONG = 255, PAGE_SHORT = 186, DOTS_PER_MM = 400 / 25.4;
+
+function drawTemplate() {      // unpainted, whatever has been painted on the screen
+  const wide = kit.width > kit.height;
+  const mm = Math.min((wide ? PAGE_LONG : PAGE_SHORT) / kit.width, (wide ? PAGE_SHORT : PAGE_LONG) / kit.height);
+  const scale = mm * DOTS_PER_MM, point = 400 / 72;
+  const picture = document.createElement("canvas"), c = picture.getContext("2d");
+  picture.width = Math.round(kit.width * scale);
+  picture.height = Math.round(kit.height * scale);
+  c.fillStyle = "#fff";
+  c.fillRect(0, 0, picture.width, picture.height);
+  c.scale(scale, scale);
+  for (const r of kit.regions) if (r.kind === "grey") { c.fillStyle = r.color; c.fill(r.path, "evenodd"); }
+  c.lineJoin = "round";
+  c.strokeStyle = "#666";
+  c.lineWidth = 0.15 / mm;
+  for (const arc of kit.arcs) c.stroke(arc.path);
+  c.fillStyle = "#222";
+  c.textAlign = "center";
+  let missing = 0;
+  for (const r of kit.regions) if (r.spot && !drawNumber(c, r.paint.number, r.spot, scale, 3.5 * point, 9 * point)) missing++;
+  return { picture, wide, width: kit.width * mm, missing };
+}
+
+function writeRecipes(swatches) {
+  const onlyGrey = p => kit.regions.every(r => r.paint !== p || r.kind === "grey");
+  $("recipeList").replaceChildren(...kit.paints.map(p => {
+    const item = document.createElement("li"), number = document.createElement("b"), text = document.createElement("span");
+    number.textContent = p.number;
+    item.append(number);
+    if (swatches) {
+      const swatch = document.createElement("i");
+      swatch.style.background = p.color;
+      item.append(swatch);
+    }
+    text.textContent = (p.recipe.length === 1 ? `${p.recipe[0].pigment}, unmixed`
+      : p.recipe.map(({ pigment, parts }) => `${parts}\u00a0${pigment}`).join(" + ")) + (onlyGrey(p) ? " (only for grey areas)" : "");
+    item.append(text);
+    return item;
+  }));
+  // The largest type that keeps the recipes on one page. A very long list runs on to more pages.
+  const recipes = $("recipes"), limit = PAGE_LONG * 96 / 25.4;
+  for (let size = 12; size >= 6; size -= 0.25) {
+    recipes.style.fontSize = `${size}pt`;
+    if (recipes.offsetHeight <= limit) break;
+  }
+}
+
+async function preparePrint() {
+  const { picture, wide, width, missing } = drawTemplate(), image = $("template");
+  const blob = await new Promise(done => picture.toBlob(done, "image/png"));
+  URL.revokeObjectURL(image.src);
+  image.src = URL.createObjectURL(blob);
+  image.style.width = `${width}mm`;
+  await image.decode();
+  $("templatePage").className = wide ? "wide" : "";
+  writeRecipes($("swatches").checked);
+  say(missing ? `${missing} regions are too small for a readable number on one page. Hover over a region here to see its number.` : "");
+}
+
+async function printInstructions() {
+  await preparePrint();
+  document.body.classList.add("printing");
+  window.print();
+}
+window.addEventListener("afterprint", () => document.body.classList.remove("printing"));
+
 // ---------------------------------------------------------------- the palette
 
 function textColorOn(hex) {
@@ -497,6 +606,7 @@ window.addEventListener("dragover", event => event.preventDefault());
 window.addEventListener("drop", event => { event.preventDefault(); openFile(event.dataTransfer.files[0]); });
 
 $("save").onclick = savePicture;
+$("print").onclick = printInstructions;
 $("zoomIn").onclick = () => zoom(1.5);
 $("zoomOut").onclick = () => zoom(1 / 1.5);
 $("fit").onclick = fit;
