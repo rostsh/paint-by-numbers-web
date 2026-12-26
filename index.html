@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paint by numbers - trial</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; display: grid;
+    grid-template: auto 1fr auto / 1fr 272px;
+    font: 14px/1.4 "Segoe UI", system-ui, sans-serif; color: #222; background: #f3f3f2;
+  }
+  header, footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+  header { border-bottom: 1px solid #ccc; }
+  footer { border-top: 1px solid #ccc; justify-content: space-between; min-height: 36px; }
+  #fileName { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #555; }
+  #zoomText { width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+  button {
+    font: inherit; color: inherit; padding: 5px 12px; cursor: pointer;
+    background: #fff; border: 1px solid #aaa; border-radius: 5px;
+  }
+  button:hover:enabled { border-color: #444; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible { outline: 3px solid #1a73e8; outline-offset: 1px; }
+  button[aria-pressed="true"].toggle { background: #0b5c74; border-color: #0b5c74; color: #fff; }
+
+  #surface { position: relative; overflow: hidden; background: #b9b9b7; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  canvas.dragging { cursor: grabbing; }
+  #empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; }
+
+  aside { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid #ccc; }
+  #current { padding: 12px; border-bottom: 1px solid #ccc; }
+  #recipe { min-height: 60px; margin: 0 0 10px; }
+  #actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #fillPicture { grid-column: 1 / -1; }
+  #palette {
+    overflow-y: auto; padding: 12px; display: grid; align-content: start;
+    grid-template-columns: repeat(4, 1fr); gap: 8px;
+  }
+  .swatch { height: 56px; padding: 0; line-height: 1.15; border-color: rgba(0, 0, 0, .35); }
+  .swatch b { display: block; font-size: 19px; }
+  .swatch small { font-size: 11px; }
+  .swatch[aria-pressed="true"] { outline: 3px solid #111; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <button id="open">Open kit...</button>
+  <button id="save" title="Available once everything except the grey areas is painted" disabled>Save picture</button>
+  <input id="file" type="file" accept=".json" hidden>
+  <span id="fileName"></span>
+  <button id="zoomOut" aria-label="Zoom out" disabled>&minus;</button>
+  <span id="zoomText"></span>
+  <button id="zoomIn" aria-label="Zoom in" disabled>+</button>
+  <button id="fit" disabled>Fit</button>
+</header>
+
+<div id="surface">
+  <canvas id="canvas"></canvas>
+  <div id="empty">Open a kit file (.json) made by scalp.exe, or drop it here.</div>
+</div>
+
+<aside>
+  <div id="current">
+    <p id="recipe">No colour selected.</p>
+    <div id="actions">
+      <button id="fillColour" disabled>Fill colour</button>
+      <button id="highlight" class="toggle" aria-pressed="false" disabled>Highlight</button>
+      <button id="fillPicture" disabled>Fill entire picture</button>
+    </div>
+  </div>
+  <div id="palette"></div>
+</aside>
+
+<footer><span id="status" role="status"></span><span id="progress"></span></footer>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+const hitCtx = document.createElement("canvas").getContext("2d");   // never transformed: tests in picture units
+const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
+
+let kit = null;                      // { width, height, paints, arcs, regions }
+let selected = null;                 // the chosen paint
+let highlighting = false;
+let blink = null;                    // { region, on }
+let blinkTimer = 0;
+let view = { scale: 1, x: 0, y: 0 }; // screen = picture * scale + (x, y), in CSS pixels
+let fitted = true;                   // keep fitting while the window changes size
+
+// ---------------------------------------------------------------- the kit file
+
+function reversed(arc) {
+  const out = [];
+  for (let i = arc.length - 2; i >= 0; i -= 2) out.push(arc[i], arc[i + 1]);
+  return out;
+}
+
+function addCurves(path, arc) {
+  for (let i = 2; i < arc.length; i += 6)
+    path.bezierCurveTo(arc[i], arc[i + 1], arc[i + 2], arc[i + 3], arc[i + 4], arc[i + 5]);
+}
+
+function regionPath(rings, arcs) {
+  const path = new Path2D();
+  for (const ring of rings) {
+    ring.forEach((entry, i) => {
+      const arc = entry < 0 ? reversed(arcs[-entry - 1]) : arcs[entry];
+      if (i === 0) path.moveTo(arc[0], arc[1]);
+      addCurves(path, arc);
+    });
+    path.closePath();
+  }
+  return path;
+}
+
+// The rings as points. Straight lines between them stay within 0.1 unit of the curves.
+function regionOutline(rings, arcs) {
+  return rings.map(ring => {
+    const points = [];
+    for (const entry of ring) {
+      const a = entry < 0 ? reversed(arcs[-entry - 1]) : arcs[entry];
+      for (let i = 2; i < a.length; i += 6) {
+        const [x0, y0, x1, y1, x2, y2, x3, y3] = a.slice(i - 2, i + 6);
+        const bend = Math.max(Math.hypot(x0 - 2 * x1 + x2, y0 - 2 * y1 + y2), Math.hypot(x1 - 2 * x2 + x3, y1 - 2 * y2 + y3));
+        const lines = Math.max(1, Math.ceil(Math.sqrt(7.5 * bend)));
+        for (let k = 1; k <= lines; k++) {
+          const t = k / lines, u = 1 - t, b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+          points.push(b0 * x0 + b1 * x1 + b2 * x2 + b3 * x3, b0 * y0 + b1 * y1 + b2 * y2 + b3 * y3);
+        }
+      }
+    }
+    return Float64Array.from(points);
+  });
+}
+
+// Distance from a point to the nearest border of the region or edge of the area; negative outside.
+function roomAt(x, y, outline, area) {
+  let inside = false, nearest = Infinity;
+  for (const p of outline) {
+    let bx = p[p.length - 2], by = p[p.length - 1];
+    for (let i = 0; i < p.length; i += 2) {
+      const ax = p[i], ay = p[i + 1], dx = bx - ax, dy = by - ay;
+      if ((ay > y) !== (by > y) && x < dx * (y - ay) / dy + ax) inside = !inside;
+      const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const ex = ax + t * dx - x, ey = ay + t * dy - y, d = ex * ex + ey * ey;
+      if (d < nearest) nearest = d;
+      bx = ax; by = ay;
+    }
+  }
+  const room = inside ? Math.sqrt(nearest) : -Math.sqrt(nearest);
+  return Math.min(room, x - area.left, area.right - x, y - area.top, area.bottom - y);
+}
+
+// The point with the most room around it. Squares that cannot beat the best point so far are dropped,
+// the others are split in four, until none is left or the best point has enough room.
+function roomiestSpot(outline, area, enough = Infinity) {
+  const width = area.right - area.left, height = area.bottom - area.top;
+  if (!(width > 0 && height > 0)) return null;
+  let best = { x: 0, y: 0, room: 0 }, squares = [];
+  const add = (x, y, half) => {
+    const room = roomAt(x, y, outline, area);
+    if (room > best.room) best = { x, y, room };
+    squares.push({ x, y, half, most: room + half * Math.SQRT2 });
+  };
+  const half = Math.min(width, height) / 2;
+  for (let x = area.left + half; x - half < area.right; x += 2 * half)
+    for (let y = area.top + half; y - half < area.bottom; y += 2 * half) add(x, y, half);
+  while (squares.length && best.room < enough) {
+    const rest = squares.filter(s => s.most > best.room + Math.max(0.25, best.room * 0.08));
+    squares = [];
+    for (const { x, y, half: h } of rest)
+      for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(x + i * h / 2, y + j * h / 2, h / 2);
+  }
+  return best.room > 0 ? best : null;
+}
+
+const boxArea = ([x, y, w, h]) => ({ left: x - 0.5, top: y - 0.5, right: x + w + 0.5, bottom: y + h + 0.5 });
+
+function arcLine(arc) {
+  const path = new Path2D();
+  path.moveTo(arc[0], arc[1]);
+  addCurves(path, arc);
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (let i = 0; i < arc.length; i += 2) {
+    left = Math.min(left, arc[i]); right = Math.max(right, arc[i]);
+    top = Math.min(top, arc[i + 1]); bottom = Math.max(bottom, arc[i + 1]);
+  }
+  return { path, box: [left, top, right - left, bottom - top] };
+}
+
+function readKit(text) {
+  const data = JSON.parse(text);
+  if (data.format !== "paint-kit") throw new Error("this is not a kit file");
+  if (data.version !== 2 && data.version !== 3) throw new Error(`kit version ${data.version} is not supported, only 2 and 3`);
+  if (data.version === 3) {      // arcs are whole-number steps from point to point
+    data.arcs = data.arcs.map(arc => {
+      for (let i = 2; i < arc.length; i++) arc[i] += arc[i - 2];
+      return arc.map(v => v * data.unit);
+    });
+  }
+  return {
+    width: data.picture.width, height: data.picture.height,
+    paints: data.paints.map(p => ({ ...p, total: 0, done: 0 })),
+    arcs: data.arcs.map(arcLine),
+    regions: data.regions.map(r => {
+      const outline = regionOutline(r.rings, data.arcs);
+      return { ...r, path: regionPath(r.rings, data.arcs), done: false, outline,
+               spot: r.kind === "grey" ? null      // the place for its number
+                 : r.circle ? { x: r.circle[0], y: r.circle[1], room: r.circle[2] }
+                 : roomiestSpot(outline, boxArea(r.box)),      // kits written before 2026-12-25 have no circle
+               viewSpot: null };      // stands in while `spot` is out of sight
+    }),
+  };
+}
+
+async function openFile(file) {
+  if (!file) return;
+  let loaded;
+  try {
+    loaded = readKit(await file.text());
+  } catch (error) {
+    say(`Could not open ${file.name}: ${error.message}`);
+    return;
+  }
+  kit = loaded;
+  kit.name = file.name.replace(/\.json$/i, "");
+  selected = blink = null;
+  clearInterval(blinkTimer);
+  const byNumber = new Map(kit.paints.map(p => [p.number, p]));
+  for (const r of kit.regions) {
+    r.paint = byNumber.get(r.paint) || null;      // grey regions have no paint
+    if (r.paint) r.paint.total++;
+  }
+  $("empty").hidden = true;
+  $("empty").style.display = "none";
+  $("fileName").textContent = file.name;
+  for (const id of ["zoomIn", "zoomOut", "fit"]) $(id).disabled = false;
+  buildPalette();
+  fit();
+  say("Pick a colour, then click a region. Zoom in to see the numbers of small regions.");
+}
+
+// ---------------------------------------------------------------- the paint surface
+
+const overlaps = (b, a) => b[0] <= a.right && b[0] + b[2] >= a.left && b[1] <= a.bottom && b[1] + b[3] >= a.top;
+
+const viewArea = (margin = 0) => ({      // the visible part of the picture; the margin is in screen pixels
+  left: (margin - view.x) / view.scale, right: (canvas.clientWidth - margin - view.x) / view.scale,
+  top: (margin - view.y) / view.scale, bottom: (canvas.clientHeight - margin - view.y) / view.scale,
+});
+const holds = (area, p) => p.x >= area.left && p.x <= area.right && p.y >= area.top && p.y <= area.bottom;
+
+// When the view comes to rest, a region whose number is out of sight gets one in its visible part.
+let spotTimer = 0;
+function viewChanged() {
+  clearTimeout(spotTimer);
+  spotTimer = setTimeout(placeViewSpots, 120);
+  redraw();
+}
+function placeViewSpots() {
+  const area = viewArea(4), inner = viewArea(10);
+  for (const r of kit.regions) {
+    if (r.done || !r.spot || !overlaps(r.box, area) || holds(inner, r.spot)) continue;
+    const box = boxArea(r.box);
+    r.viewSpot = roomiestSpot(r.outline, {
+      left: Math.max(area.left, box.left), right: Math.min(area.right, box.right),
+      top: Math.max(area.top, box.top), bottom: Math.min(area.bottom, box.bottom) }, 30 / view.scale);
+  }
+  redraw();
+}
+
+let drawPending = false;
+function redraw() {
+  if (drawPending) return;
+  drawPending = true;
+  requestAnimationFrame(() => { drawPending = false; draw(); });
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1, { scale, x, y } = view;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!kit) return;
+  ctx.setTransform(scale * dpr, 0, 0, scale * dpr, x * dpr, y * dpr);
+  const area = viewArea(), inner = viewArea(10);
+  const regions = kit.regions.filter(r => overlaps(r.box, area));
+
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, kit.width, kit.height);
+  for (const r of regions) {
+    if (!r.done && r.kind !== "grey") continue;
+    ctx.fillStyle = r.done ? r.paint.color : r.color;      // a painted grey region takes its paint's colour
+    ctx.fill(r.path, "evenodd");
+  }
+
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#555";
+  ctx.lineWidth = clamp(scale, 0.6, 1.5) / scale;
+  for (const arc of kit.arcs) if (overlaps(arc.box, area)) ctx.stroke(arc.path);
+
+  if (highlighting && selected) {
+    ctx.fillStyle = "rgba(0, 200, 255, .45)";
+    ctx.strokeStyle = "#007fa8";
+    ctx.lineWidth = 2 / scale;
+    for (const r of regions) {
+      if (r.paint !== selected) continue;
+      if (!r.done) ctx.fill(r.path, "evenodd");
+      ctx.stroke(r.path);
+    }
+  }
+
+  ctx.fillStyle = "#222";
+  ctx.textAlign = "center";
+  for (const r of regions) {
+    if (r.done || !r.spot) continue;
+    const spot = holds(inner, r.spot) ? r.spot : r.viewSpot;
+    if (!spot) continue;
+    // Half a digit is 0.28 em wide and 0.36 em high. The number stays within the circle of free room.
+    const digits = String(r.paint.number).length;
+    const pixels = Math.min(0.92 * spot.room * scale / Math.hypot(0.28 * digits, 0.36), 18);
+    if (pixels < 6) continue;                       // too small to read, until the picture is zoomed in
+    const size = Math.floor(pixels * 2) / 2 / scale;
+    ctx.font = `${size}px Arial, sans-serif`;
+    ctx.fillText(r.paint.number, spot.x, spot.y + 0.36 * size);
+  }
+
+  if (blink && blink.on) {
+    ctx.fillStyle = ctx.strokeStyle = "#e00000";
+    ctx.lineWidth = 3 / scale;
+    ctx.fill(blink.region.path, "evenodd");
+    ctx.stroke(blink.region.path);
+  }
+  $("zoomText").textContent = `${Math.round(scale * 100)}%`;
+}
+
+const fitScale = () => 0.96 * Math.min(canvas.clientWidth / kit.width, canvas.clientHeight / kit.height);
+
+function fit() {
+  const scale = fitScale();
+  view = { scale, x: (canvas.clientWidth - kit.width * scale) / 2, y: (canvas.clientHeight - kit.height * scale) / 2 };
+  fitted = true;
+  viewChanged();
+}
+
+function moveTo(x, y) {      // some of the picture always stays in sight
+  const margin = 60;
+  view.x = clamp(x, margin - kit.width * view.scale, canvas.clientWidth - margin);
+  view.y = clamp(y, margin - kit.height * view.scale, canvas.clientHeight - margin);
+  fitted = false;
+  viewChanged();
+}
+
+function zoom(factor, cx = canvas.clientWidth / 2, cy = canvas.clientHeight / 2) {   // (cx, cy) stays in place
+  if (!kit) return;
+  const scale = clamp(view.scale * factor, fitScale() / 2, 16);
+  const k = scale / view.scale;
+  view.scale = scale;
+  moveTo(cx - (cx - view.x) * k, cy - (cy - view.y) * k);
+}
+
+function regionAt(sx, sy) {
+  const x = (sx - view.x) / view.scale, y = (sy - view.y) / view.scale;
+  return kit.regions.find(({ box: [bx, by, bw, bh], path }) =>
+    x >= bx - 0.5 && x <= bx + bw + 0.5 && y >= by - 0.5 && y <= by + bh + 0.5 &&
+    hitCtx.isPointInPath(path, x, y, "evenodd"));
+}
+
+// ---------------------------------------------------------------- painting
+
+function paint(region) {
+  if (!region) return;
+  if (!region.paint) return say("This region is printed solid grey, so it needs no paint.");
+  if (!selected) return say("Pick a colour in the palette first.");
+  if (region.paint !== selected) {
+    say(`Wrong colour: this region does not take paint ${selected.number}.`);
+    return startBlink(region);
+  }
+  if (region.done) return;
+  region.done = true;
+  selected.done++;
+  say(`Painted with ${selected.number}.`);
+  refresh();
+}
+
+function fill(paints) {
+  let count = 0;
+  for (const r of kit.regions) {
+    if (r.done || !paints.includes(r.paint)) continue;
+    r.done = true;
+    r.paint.done++;
+    count++;
+  }
+  say(`Filled ${count} regions.`);
+  refresh();
+}
+
+function startBlink(region) {
+  clearInterval(blinkTimer);
+  blink = { region, on: true };
+  let changes = 0;
+  blinkTimer = setInterval(() => {
+    blink.on = !blink.on;
+    if (++changes === 5) { clearInterval(blinkTimer); blink = null; }   // red three times
+    redraw();
+  }, 180);
+  redraw();
+}
+
+// ---------------------------------------------------------------- saving
+
+// The largest picture that Chrome and Edge can make (measured in version 159).
+const MAX_PIXELS = 16384 * 16384, MAX_SIDE = 65535;
+
+// The colours alone, at the full size of the kit or the largest size that fits. Regions that meet cover the
+// pixels of their border only partly, so each region first gets an edge in its own colour. Without it the
+// border would shine through.
+function paintedPicture() {
+  const picture = document.createElement("canvas");
+  const scale = Math.min(1, Math.sqrt(MAX_PIXELS / (kit.width * kit.height)), MAX_SIDE / kit.width, MAX_SIDE / kit.height);
+  picture.width = Math.floor(kit.width * scale);
+  picture.height = Math.floor(kit.height * scale);
+  const c = picture.getContext("2d");
+  c.scale(picture.width / kit.width, picture.height / kit.height);
+  c.lineWidth = 3 / scale;
+  c.lineJoin = "round";
+  const color = r => r.done ? r.paint.color : r.color;
+  for (const r of kit.regions) { c.strokeStyle = color(r); c.stroke(r.path); }
+  for (const r of kit.regions) { c.fillStyle = color(r); c.fill(r.path, "evenodd"); }
+  return picture;
+}
+
+function savePicture() {
+  const name = `${kit.name}-painted.png`, picture = paintedPicture();
+  const note = picture.width < kit.width ? ` (${picture.width} x ${picture.height}, the largest size that can be saved)` : "";
+  picture.toBlob(blob => {
+    if (!blob) return say("The browser could not create the picture.");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    say(`Download started: ${name}${note}`);
+  }, "image/png");
+}
+
+// ---------------------------------------------------------------- the palette
+
+function textColorOn(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 140 ? "#000" : "#fff";
+}
+
+function buildPalette() {
+  $("palette").replaceChildren(...kit.paints.map(p => {
+    const button = document.createElement("button"), number = document.createElement("b");
+    p.left = document.createElement("small");
+    p.button = button;
+    button.className = "swatch";
+    button.title = p.name;
+    button.style.background = p.color;
+    button.style.color = textColorOn(p.color);
+    number.textContent = p.number;
+    button.append(number, p.left);
+    button.onclick = () => { selected = p; refresh(); };
+    return button;
+  }));
+  refresh();
+}
+
+function refresh() {      // everything that depends on the selection or on what is painted
+  for (const p of kit.paints) {
+    p.button.setAttribute("aria-pressed", p === selected);
+    p.left.textContent = p.done === p.total ? "done" : `${p.total - p.done} left`;
+  }
+  $("recipe").textContent = selected ? `${selected.number}: ${selected.name}` : "No colour selected.";
+  $("fillColour").disabled = !selected || selected.done === selected.total;
+  $("fillPicture").disabled = kit.paints.every(p => p.done === p.total);
+  $("save").disabled = kit.regions.some(r => r.paint && !r.done && r.kind !== "grey");   // grey areas may stay grey
+  $("highlight").disabled = !selected;
+  $("highlight").setAttribute("aria-pressed", highlighting);
+  const sum = key => kit.paints.reduce((n, p) => n + p[key], 0);
+  $("progress").textContent = `${sum("done")} of ${sum("total")} regions painted`;
+  redraw();
+}
+
+function say(text) { $("status").textContent = text; }
+
+// ---------------------------------------------------------------- input
+
+$("open").onclick = () => $("file").click();
+$("file").onchange = event => { openFile(event.target.files[0]); event.target.value = ""; };
+window.addEventListener("dragover", event => event.preventDefault());
+window.addEventListener("drop", event => { event.preventDefault(); openFile(event.dataTransfer.files[0]); });
+
+$("save").onclick = savePicture;
+$("zoomIn").onclick = () => zoom(1.5);
+$("zoomOut").onclick = () => zoom(1 / 1.5);
+$("fit").onclick = fit;
+$("fillColour").onclick = () => fill([selected]);
+$("fillPicture").onclick = () => fill(kit.paints);
+$("highlight").onclick = () => { highlighting = !highlighting; refresh(); };
+
+canvas.addEventListener("wheel", event => {
+  event.preventDefault();
+  const pixels = event.deltaY * (event.deltaMode === 1 ? 33 : 1);     // Firefox may count in lines
+  zoom(Math.exp(-pixels * (event.ctrlKey ? 0.01 : 0.002)), event.offsetX, event.offsetY);
+}, { passive: false });
+
+let press = null;            // the button is down; a press that moves drags the picture, any other one paints
+canvas.addEventListener("pointerdown", event => {
+  if (!kit || event.button !== 0) return;
+  canvas.setPointerCapture(event.pointerId);
+  press = { x: event.offsetX, y: event.offsetY, viewX: view.x, viewY: view.y, dragging: false };
+});
+canvas.addEventListener("pointermove", event => {
+  if (!kit) return;
+  if (!press) {
+    const r = regionAt(event.offsetX, event.offsetY);
+    if (r) say(r.paint ? `Paint ${r.paint.number}${r.done ? ", painted" : ""}` : "Printed solid grey");
+    return;
+  }
+  const dx = event.offsetX - press.x, dy = event.offsetY - press.y;
+  if (!press.dragging && Math.hypot(dx, dy) < 5) return;
+  press.dragging = true;
+  canvas.classList.add("dragging");
+  moveTo(press.viewX + dx, press.viewY + dy);
+});
+canvas.addEventListener("pointerup", event => {
+  if (press && !press.dragging) paint(regionAt(event.offsetX, event.offsetY));
+  press = null;
+  canvas.classList.remove("dragging");
+});
+canvas.addEventListener("pointercancel", () => { press = null; canvas.classList.remove("dragging"); });
+
+new ResizeObserver(() => {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(canvas.clientWidth * dpr);
+  canvas.height = Math.round(canvas.clientHeight * dpr);
+  if (kit && fitted) fit(); else if (kit) viewChanged();
+}).observe(canvas);
+</script>
+</body>
+</html>
