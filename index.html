@@ -31,6 +31,7 @@
     font: inherit; color: inherit; padding: 5px 12px; cursor: pointer;
     background: var(--control); border: 1px solid var(--edge); border-radius: 5px;
   }
+  button, select { touch-action: manipulation; }      /* no zoom of the page by a quick second tap */
   button:hover:enabled { border-color: #444; }
   button:disabled { opacity: .45; cursor: default; }
   button:focus-visible { outline: 3px solid #1a73e8; outline-offset: 1px; }
@@ -38,7 +39,10 @@
   .solid { fill: currentColor; }
 
   #surface { grid-area: surface; position: relative; overflow: hidden; background: var(--surround); }
-  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
   canvas.dragging { cursor: grabbing; }
   #empty {
     position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px;
@@ -344,7 +348,7 @@ const hitCtx = document.createElement("canvas").getContext("2d");   // never tra
 const COMPACT = matchMedia("(max-aspect-ratio: 1/1), (max-height: 480px)");      // the layout without room for the recipe
 const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 
-let kit = null;                      // { width, height, paints, arcs, regions }
+let kit = null;                      // { width, height, paints, lines, regions }
 let selected = null;                 // the chosen paint
 let highlighting = false;
 let previewing = false;              // colours only, as in the saved picture
@@ -731,6 +735,20 @@ function arcLine(arc) {
   return { path, box: [left, top, right - left, bottom - top] };
 }
 
+// The lines of all arcs, joined into one path for each part of the picture. One long path is drawn far sooner than
+// thousands of short ones.
+function joinLines(arcs, width, height) {
+  const parts = new Map();
+  for (const { path, box: [x, y, w, h] } of arcs) {
+    const key = `${Math.floor(8 * (x + w / 2) / width)},${Math.floor(8 * (y + h / 2) / height)}`;
+    if (!parts.has(key)) parts.set(key, { path: new Path2D(), box: [x, y, w, h] });
+    const part = parts.get(key), [px, py, pw, ph] = part.box, left = Math.min(px, x), top = Math.min(py, y);
+    part.path.addPath(path);
+    part.box = [left, top, Math.max(px + pw, x + w) - left, Math.max(py + ph, y + h) - top];
+  }
+  return [...parts.values()];
+}
+
 function readKit(text) {
   const data = JSON.parse(text);
   if (data.format !== "paint-kit") throw new Failure("notAKit");
@@ -744,14 +762,15 @@ function readKit(text) {
   return {
     width: data.picture.width, height: data.picture.height,
     paints: data.paints.map(p => ({ ...p, total: 0, done: 0 })),
-    arcs: data.arcs.map(arcLine),
+    lines: joinLines(data.arcs.map(arcLine), data.picture.width, data.picture.height),
     regions: data.regions.map(r => {
-      const outline = regionOutline(r.rings, data.arcs);
-      return { ...r, path: regionPath(r.rings, data.arcs), done: false, outline,
-               spot: r.kind === "grey" ? null      // the place for its number
-                 : r.circle ? { x: r.circle[0], y: r.circle[1], room: r.circle[2] }
-                 : roomiestSpot(outline, boxArea(r.box)),      // kits written before 2026-12-25 have no circle
-               viewSpot: null };      // stands in while `spot` is out of sight
+      let outline;      // few regions ever need it, and to make all of them takes most of the time of opening a kit
+      const region = { ...r, path: regionPath(r.rings, data.arcs), done: false, spot: null,
+                       viewSpot: null,      // stands in while `spot` is out of sight
+                       get outline() { return outline ??= regionOutline(r.rings, data.arcs); } };
+      if (r.kind !== "grey")      // the place for its number; kits written before 2026-12-25 have no circle
+        region.spot = r.circle ? { x: r.circle[0], y: r.circle[1], room: r.circle[2] } : roomiestSpot(region.outline, boxArea(r.box));
+      return region;
     }),
   };
 }
@@ -1129,7 +1148,7 @@ function drawPainting(regions, area) {
   ctx.lineJoin = "round";
   ctx.strokeStyle = "#555";
   ctx.lineWidth = clamp(scale, 0.6, 1.5) / scale;
-  for (const arc of kit.arcs) if (overlaps(arc.box, area)) ctx.stroke(arc.path);
+  for (const line of kit.lines) if (overlaps(line.box, area)) ctx.stroke(line.path);
 
   if (highlighting && selected) {
     ctx.fillStyle = "rgba(0, 200, 255, .45)";
@@ -1168,12 +1187,13 @@ function moveTo(x, y) {      // some of the picture always stays in sight
   viewChanged();
 }
 
-function zoom(factor, cx = canvas.clientWidth / 2, cy = canvas.clientHeight / 2) {   // (cx, cy) stays in place
+// The point of the picture at (cx, cy) stays in place, or comes to (toX, toY).
+function zoom(factor, cx = canvas.clientWidth / 2, cy = canvas.clientHeight / 2, toX = cx, toY = cy) {
   if (!kit) return;
   const scale = clamp(view.scale * factor, fitScale() / 2, 16);
   const k = scale / view.scale;
   view.scale = scale;
-  moveTo(cx - (cx - view.x) * k, cy - (cy - view.y) * k);
+  moveTo(toX - (cx - view.x) * k, toY - (cy - view.y) * k);
 }
 
 function regionAt(sx, sy) {
@@ -1181,6 +1201,22 @@ function regionAt(sx, sy) {
   return kit.regions.find(({ box: [bx, by, bw, bh], path }) =>
     x >= bx - 0.5 && x <= bx + bw + 0.5 && y >= by - 0.5 && y <= by + bh + 0.5 &&
     hitCtx.isPointInPath(path, x, y, "evenodd"));
+}
+
+// The region a finger means. It covers what it touches, so it may miss a region of the chosen colour by a little.
+const REACH = 12;      // screen pixels
+function regionMeantAt(sx, sy) {
+  const hit = regionAt(sx, sy), x = (sx - view.x) / view.scale, y = (sy - view.y) / view.scale, reach = REACH / view.scale;
+  if (!selected || hit?.paint === selected && !hit.done) return hit;
+  const nowhere = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+  const around = { left: x - reach, top: y - reach, right: x + reach, bottom: y + reach };
+  let meant = hit, least = reach;
+  for (const r of kit.regions) {
+    if (r.done || r.paint !== selected || !overlaps(r.box, around)) continue;
+    const distance = -roomAt(x, y, r.outline, nowhere);
+    if (distance <= least) { least = distance; meant = r; }
+  }
+  return meant;
 }
 
 // ---------------------------------------------------------------- painting
@@ -1198,6 +1234,13 @@ function paint(region) {
   selected.done++;
   say("painted", { number: selected.number });
   refresh();
+}
+
+function pickColour(region) {
+  if (!region) return;
+  if (!region.paint) return say("greyRegion");
+  select(region.paint);
+  region.paint.button.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function fill(paints) {
@@ -1285,7 +1328,7 @@ function drawTemplate() {      // unpainted, whatever has been painted on the sc
   c.lineJoin = "round";
   c.strokeStyle = "#666";
   c.lineWidth = 0.15 / mm;
-  for (const arc of kit.arcs) c.stroke(arc.path);
+  for (const line of kit.lines) c.stroke(line.path);
   c.fillStyle = "#222";
   c.textAlign = "center";
   let missing = 0;
@@ -1455,31 +1498,63 @@ canvas.addEventListener("wheel", event => {
   zoom(Math.exp(-pixels * (event.ctrlKey ? 0.01 : 0.002)), event.offsetX, event.offsetY);
 }, { passive: false });
 
-let press = null;            // the button is down; a press that moves drags the picture, any other one paints
+// The picture follows the middle of the fingers that are down, and their distance scales it. A press that neither
+// moves nor lasts paints, unless a second finger joins it. A long press picks the colour of the region.
+const LONG_PRESS = 500;      // milliseconds
+const fingers = new Map();      // where every finger, or the mouse with its button down, was last
+let press = null;               // { x, y, timer, spent } from the first finger down to the last one up; a spent press no longer paints
+
+function spend() {
+  clearTimeout(press.timer);
+  press.spent = true;
+}
+
+function grip() {      // of the first two fingers
+  const [a, b = a] = fingers.values();
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) };
+}
+
 canvas.addEventListener("pointerdown", event => {
   if (!kit || event.button !== 0 || menuOpen()) return;      // a press beside the menu only closes it
   canvas.setPointerCapture(event.pointerId);
-  press = { x: event.offsetX, y: event.offsetY, viewX: view.x, viewY: view.y, dragging: false };
+  const { offsetX: x, offsetY: y } = event;
+  fingers.set(event.pointerId, { x, y });
+  if (press) return spend();
+  press = { x, y, spent: false };
+  if (event.pointerType !== "mouse") press.timer = setTimeout(() => { spend(); pickColour(regionAt(x, y)); }, LONG_PRESS);
 });
 canvas.addEventListener("pointermove", event => {
   if (!kit) return;
-  if (!press) {
-    if (event.pointerType !== "touch") showHover(regionAt(event.offsetX, event.offsetY));
+  const { offsetX: x, offsetY: y } = event, finger = fingers.get(event.pointerId);
+  if (!finger) {
+    if (event.pointerType !== "touch") showHover(regionAt(x, y));
     return;
   }
-  const dx = event.offsetX - press.x, dy = event.offsetY - press.y;
-  if (!press.dragging && Math.hypot(dx, dy) < 5) return;
-  press.dragging = true;
+  if (!press.spent) {
+    if (Math.hypot(x - press.x, y - press.y) < (event.pointerType === "mouse" ? 5 : 10)) return;
+    spend();
+  }
   canvas.classList.add("dragging");
-  moveTo(press.viewX + dx, press.viewY + dy);
+  const before = grip();
+  Object.assign(finger, { x, y });
+  const after = grip();
+  zoom(before.spread && after.spread ? after.spread / before.spread : 1, before.x, before.y, after.x, after.y);
 });
-canvas.addEventListener("pointerleave", () => showHover());
-canvas.addEventListener("pointerup", event => {
-  if (press && !press.dragging) paint(regionAt(event.offsetX, event.offsetY));
+function lift(event, paints) {
+  if (!fingers.delete(event.pointerId) || fingers.size) return;
+  const { spent } = press;
+  spend();
   press = null;
   canvas.classList.remove("dragging");
+  if (!spent && paints) paint((event.pointerType === "mouse" ? regionAt : regionMeantAt)(event.offsetX, event.offsetY));
+}
+canvas.addEventListener("pointerup", event => lift(event, true));
+canvas.addEventListener("pointercancel", event => lift(event, false));
+canvas.addEventListener("pointerleave", () => showHover());
+canvas.addEventListener("contextmenu", event => {      // the right button; a finger that rests sends this too
+  event.preventDefault();
+  if (kit && !press) pickColour(regionAt(event.offsetX, event.offsetY));
 });
-canvas.addEventListener("pointercancel", () => { press = null; canvas.classList.remove("dragging"); });
 
 new ResizeObserver(() => {
   const dpr = window.devicePixelRatio || 1;

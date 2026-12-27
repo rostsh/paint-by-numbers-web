@@ -17,9 +17,10 @@ It was tested in Chrome and Edge on Windows.
 |---|---|
 | Find a picture in the catalog | Type a part of the name or artist, or choose an artist, a kind or a complexity. **Gallery** and **Table** show the same pictures in two ways. In the table, a click on a heading sorts by it, and another click reverses the order. |
 | Change the language | Choose English, Russian or Spanish in the menu. The page remembers it. The names of paints stay in English, as on the tubes. |
-| Zoom | Turn the mouse wheel, or use **Zoom in** and **Zoom out**. **Fit** shows the whole picture. |
+| Zoom | Turn the mouse wheel, spread two fingers, or use **Zoom in** and **Zoom out**. **Fit** shows the whole picture. |
 | Move the picture | Drag it. |
-| Paint a region | Click it. If the selected colour is wrong, the region blinks red and stays unpainted. |
+| Paint a region | Click or tap it. If the selected colour is wrong, the region blinks red and stays unpainted. A finger may miss a small region of the selected colour by a little. |
+| Pick the colour of a region | Right-click the region, or rest a finger on it for half a second. |
 | Find the regions of a colour | Turn on **Highlight**. |
 | Paint all regions of a colour | Choose **Fill colour**. |
 | Paint everything | Choose **Fill entire picture** in the menu. |

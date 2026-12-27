@@ -882,15 +882,11 @@ test("the menu holds what is needed less often", async w => {
 test("a press beside the open menu does not paint", async w => {
   await openText(w, twoRegionKit(), "one.json");
   w.eval("selected = kit.paints[0]");
-  const canvas = by(w, "canvas"), { x, y, scale } = w.eval("view"), at = canvas.getBoundingClientRect();
-  canvas.setPointerCapture = () => {};      // works only for a real pointer
-  const tap = () => { for (const type of ["pointerdown", "pointerup"])
-    canvas.dispatchEvent(new w.PointerEvent(type, { bubbles: true, clientX: at.left + x + 50 * scale, clientY: at.top + y + 50 * scale })); };
   by(w, "menu").showPopover();
-  tap();
+  tap(w, 50, 50);
   equal(w.eval("kit.regions[0].done"), false);
   by(w, "menu").hidePopover();
-  tap();
+  tap(w, 50, 50);
   equal(w.eval("kit.regions[0].done"), true);
 });
 
@@ -921,6 +917,131 @@ test("a message survives the movement of the mouse", async w => {
   equal(text(w, "hover"), "");
   move("pointermove", "touch");
   equal(text(w, "hover"), "");
+});
+
+// ---------------------------------------------------------------- fingers and the mouse
+
+// Sends an event of a finger or the mouse at a point of the window.
+function send(w, type, clientX, clientY, more = {}) {
+  const canvas = by(w, "canvas"), kind = type === "contextmenu" ? "MouseEvent" : "PointerEvent";
+  canvas.setPointerCapture = () => {};      // works only for a real pointer
+  const event = new w[kind](type, { bubbles: true, cancelable: true, pointerType: "touch", pointerId: 1, clientX, clientY, ...more });
+  canvas.dispatchEvent(event);
+  return event;
+}
+// Where a point of the picture is in the window.
+function spotOf(w, px, py) {
+  const { x, y, scale } = w.eval("view"), at = by(w, "canvas").getBoundingClientRect();
+  return [at.left + x + px * scale, at.top + y + py * scale];
+}
+function tap(w, px, py, more) {
+  const [x, y] = spotOf(w, px, py);
+  send(w, "pointerdown", x + (more?.right || 0), y, more);
+  send(w, "pointerup", x + (more?.right || 0), y, more);
+}
+const second = { pointerId: 2 };
+const painted = w => w.eval("kit.regions.map(r => r.done)");
+const near = (actual, expected) => { if (actual.some((v, i) => Math.abs(v - expected[i]) > 0.5)) equal(actual, expected); };
+
+test("two fingers zoom and move the picture, and never paint", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.eval("selected = kit.paints[0]");
+  const scale = w.eval("view.scale"), [x, y] = spotOf(w, 50, 50);
+  send(w, "pointerdown", x - 40, y);
+  send(w, "pointerdown", x + 40, y, second);
+  send(w, "pointermove", x - 80, y);
+  send(w, "pointermove", x + 80, y, second);
+  near([w.eval("view.scale") / scale * 100], [200]);
+  near(spotOf(w, 50, 50), [x, y]);      // the point between the fingers has stayed there
+  send(w, "pointermove", x - 60, y + 30);
+  send(w, "pointermove", x + 100, y + 30, second);
+  near(spotOf(w, 50, 50), [x + 20, y + 30]);
+  send(w, "pointerup", x + 100, y + 30, second);
+  near(spotOf(w, 50, 50), [x + 20, y + 30]);      // no jump
+  send(w, "pointermove", x - 50, y + 30);
+  near(spotOf(w, 50, 50), [x + 30, y + 30]);      // the finger that is left goes on moving it
+  send(w, "pointerup", x - 50, y + 30);
+  equal(painted(w), [false, false]);
+  tap(w, 50, 50);
+  equal(painted(w), [true, false]);
+});
+
+test("two fingers that touch and lift without moving do not paint", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.eval("selected = kit.paints[0]");
+  const [x, y] = spotOf(w, 50, 50);
+  send(w, "pointerdown", x, y);
+  send(w, "pointerdown", x + 40, y, second);
+  send(w, "pointerup", x, y);
+  send(w, "pointerup", x + 40, y, second);
+  equal(painted(w), [false, false]);
+});
+
+test("one finger moves the picture, and a cancelled touch does nothing", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.eval("selected = kit.paints[0]");
+  const [x, y] = spotOf(w, 50, 50);
+  send(w, "pointerdown", x, y);
+  send(w, "pointermove", x + 6, y);
+  near(spotOf(w, 50, 50), [x, y]);      // a finger trembles
+  send(w, "pointermove", x + 30, y + 10);
+  near(spotOf(w, 50, 50), [x + 30, y + 10]);
+  send(w, "pointerup", x + 30, y + 10);
+  send(w, "pointerdown", x + 30, y + 10);
+  send(w, "pointercancel", x + 30, y + 10);
+  equal(painted(w), [false, false]);
+});
+
+test("a long press picks the colour of a region", async w => {
+  await openText(w, manyPaints(), "many.json");
+  size(w, ...SIZES.phone);
+  await until(() => by(w, "canvas").width === 390 * w.devicePixelRatio);      // the page has seen the new size
+  w.eval("for (const r of kit.regions) if (r.paint.number !== 40) r.box = [-9, -9, 1, 1]");      // they all lie at the same place
+  const [x, y] = spotOf(w, 50, 50);
+  send(w, "pointerdown", x, y);
+  equal(w.eval("selected"), null);
+  await until(() => w.eval("selected?.number") === 40);
+  equal([text(w, "status"), send(w, "contextmenu", x, y).defaultPrevented], ["40: Red, unmixed", true]);
+  send(w, "pointerup", x, y);
+  equal(painted(w).includes(true), false);
+  const palette = rect(w, "#palette"), swatch = w.document.querySelectorAll(".swatch")[39].getBoundingClientRect();
+  equal([swatch.left >= palette.left, swatch.right <= palette.right], [true, true]);
+});
+
+test("a finger that moves or lifts early picks no colour", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  const [x, y] = spotOf(w, 150, 50);
+  send(w, "pointerdown", x, y);
+  send(w, "pointermove", x + 30, y);
+  await pause(600);
+  equal(w.eval("selected"), null);
+  send(w, "pointerup", x + 30, y);
+  tap(w, 150, 50);
+  await pause(600);
+  equal([w.eval("selected"), text(w, "status")], [null, "Pick a colour in the palette first."]);
+});
+
+test("a right click picks the colour of a region", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  equal(send(w, "contextmenu", ...spotOf(w, 150, 50), { button: 2 }).defaultPrevented, true);
+  equal([w.eval("selected.number"), painted(w)], [2, [false, false]]);
+  w.eval("kit.regions[0].paint = null");
+  send(w, "contextmenu", ...spotOf(w, 50, 50), { button: 2 });
+  equal([w.eval("selected.number"), text(w, "status")], [2, "This region is printed solid grey, so it needs no paint."]);
+});
+
+test("a finger may miss a region of the chosen colour by a little", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.eval("selected = kit.paints[0]");
+  tap(w, 100, 50, { right: 9, pointerType: "mouse" });
+  equal(painted(w), [false, false]);
+  tap(w, 100, 50, { right: 15 });
+  equal([painted(w), text(w, "status")], [[false, false], "Wrong colour: this region does not take paint 1."]);
+  tap(w, 100, 50, { right: 9 });
+  equal(painted(w), [true, false]);
+  w.eval("selected = kit.paints[1]");
+  tap(w, 150, 50);
+  equal(painted(w), [true, true]);
 });
 
 test("the page itself is grey", async w => {
