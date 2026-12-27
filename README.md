@@ -8,7 +8,7 @@ and nothing you do leaves your browser.
 ## Use it
 
 1. Choose **Choose a picture...** and pick one from the catalog. If you have a kit file of your own, choose
-   **Open kit...** instead, or drop the file on the window.
+   **Open kit...** in the menu instead, or drop the file on the window.
 2. Pick a colour in the palette, then click the regions with its number.
 
 It was tested in Chrome and Edge on Windows.
@@ -16,16 +16,19 @@ It was tested in Chrome and Edge on Windows.
 | To | Do this |
 |---|---|
 | Find a picture in the catalog | Type a part of the name or artist, or choose an artist, a kind or a complexity. **Gallery** and **Table** show the same pictures in two ways. In the table, a click on a heading sorts by it, and another click reverses the order. |
-| Change the language | Choose English, Russian or Spanish at the right end of the bottom line. The page remembers it. The names of paints stay in English, as on the tubes. |
-| Zoom | Turn the mouse wheel, or use **+** and **-**. **Fit** shows the whole picture. |
+| Change the language | Choose English, Russian or Spanish in the menu. The page remembers it. The names of paints stay in English, as on the tubes. |
+| Zoom | Turn the mouse wheel, or use **Zoom in** and **Zoom out**. **Fit** shows the whole picture. |
 | Move the picture | Drag it. |
 | Paint a region | Click it. If the selected colour is wrong, the region blinks red and stays unpainted. |
 | Find the regions of a colour | Turn on **Highlight**. |
 | Paint all regions of a colour | Choose **Fill colour**. |
-| Paint everything | Choose **Fill entire picture**. |
+| Paint everything | Choose **Fill entire picture** in the menu. |
 | See the painting without lines and numbers | Turn on **Preview**. Unpainted regions are white in it. |
-| Keep the result | Choose **Save picture** once everything except the grey areas is painted. It saves a PNG without lines or numbers. |
-| Paint on paper | Choose **Print instructions**. It prints the template and the recipes for mixing the paints, one page each. Untick **with colour swatches** to print the recipes without them. |
+| Keep the result | Choose **Save picture** in the menu once everything except the grey areas is painted. It saves a PNG without lines or numbers. |
+| Paint on paper | Choose **Print instructions** in the menu. It prints the template and the recipes for mixing the paints, one page each. Untick **with colour swatches** to print the recipes without them. |
+
+The tools stand between the picture and the palette. On a computer each has its word. On a phone the palette
+lies below the picture and scrolls sideways, and the recipe of the colour you choose appears above the tools.
 
 Small regions show their number once you zoom in. Hovering over a region also shows its number, at the
 bottom of the window.

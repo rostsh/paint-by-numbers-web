@@ -393,7 +393,7 @@ test("a double-click on one button counts twice", async w => {
 });
 
 test("a double-click on the text of the check box counts twice", async w => {
-  const label = w.document.querySelector("header label"), box = label.querySelector("input");
+  const box = by(w, "swatches"), label = box.closest("label");
   clickOf(w, box, 1);      // a browser sends every click on the text to the box as well, so the box had the last one
   equal(box.checked, false);
   clickOf(w, label, 2);
@@ -436,13 +436,14 @@ test("closing returns to the painting", async w => {
 });
 
 test("the painting tools rest while the catalog is open", async w => {
-  const tools = ["save", "print", "preview", "zoomIn", "fit"], aside = w.document.querySelector("aside");
-  const state = () => [...tools.map(id => shown(by(w, id))), !by(w, "surface").inert, !aside.inert, !by(w, "choose").disabled];
+  const aside = w.document.querySelector("aside");
+  const state = () => [w.getComputedStyle(by(w, "print")).display !== "none", !by(w, "tools").inert, !by(w, "surface").inert, !aside.inert,
+    !by(w, "choose").disabled];
   await openText(w, twoRegionKit(), "one.json");
   await openedCatalog(w);
-  equal(state(), Array(8).fill(false));
+  equal(state(), Array(5).fill(false));
   by(w, "closeCatalog").click();
-  equal(state(), Array(8).fill(true));
+  equal(state(), Array(5).fill(true));
 });
 
 test("the catalog covers the painting and the palette", async w => {
@@ -655,7 +656,7 @@ test("the page words the reasons for a failure itself", async w => {
 
 // ---------------------------------------------------------------- the switch of the language
 
-// Picks a language in the list at the bottom of the page.
+// Picks a language in the list in the menu.
 const choose = (w, code) => set(w, "language", code);
 
 test("the language a page starts in", async w => {
@@ -695,7 +696,7 @@ test("a switch changes only the texts of a painting", async w => {
   choose(w, "ru");
   equal(state(), before);
   equal([text(w, "status"), text(w, "progress"), text(w, "recipe"), text(w, "fileName")],
-    ["Закрашено краской 1.", "Закрашено 1 из 2 участков", "2: Blue", "one.json"]);
+    ["Закрашено краской 1.", "Закрашено 1 из 2 участков", "2: Blue, без смешивания", "one.json"]);
   equal([...w.document.querySelectorAll(".swatch small")].map(label => label.textContent), ["готово", "ещё 1"]);
   choose(w, "es");
   equal([text(w, "status"), text(w, "progress")], ["Zona pintada con el color 1.", "1 de 2 zonas pintadas"]);
@@ -718,7 +719,7 @@ test("a page from disk explains itself in every language", async w => {
 
 // The words on the page that do not come from the table, apart from names out of kits and catalogs.
 function strayWords(w) {
-  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "1: Red", "one.json", ...pictures.flatMap(p => [p.name, p.artist])]);
+  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "one.json", ...pictures.flatMap(p => [p.name, p.artist])]);
   const seen = [w.document.title];
   for (const element of w.document.querySelectorAll("body, body *:not(script)")) {
     for (const node of element.childNodes) if (node.nodeType === 3) seen.push(node.data);
@@ -757,15 +758,17 @@ test("every word comes from the table", async w => {
 });
 
 test("the bottom line keeps its height", async w => {
-  const footer = w.document.querySelector("footer"), height = footer.offsetHeight;
-  equal(height, 36);
+  const footer = w.document.querySelector("footer");
   await openText(w, twoRegionKit(), "one.json");
-  for (const width of [1200, 800]) for (const code of ["en", "ru", "es"]) {
-    w.frameElement.width = width;
-    choose(w, code);
-    w.say("tooSmall", { count: 138 });
-    equal([width, code, footer.offsetHeight, by(w, "status").title], [width, code, height, text(w, "status")]);
-    equal([width, code, Math.round(by(w, "language").getBoundingClientRect().right)], [width, code, width - 12]);
+  for (const [width, height] of [[1200, 800], [844, 340], [390, 664]]) {
+    size(w, width, height);
+    w.say();
+    const before = footer.offsetHeight;
+    for (const code of ["en", "ru", "es"]) {
+      choose(w, code);
+      w.say("tooSmall", { count: 138 });
+      equal([width, code, footer.offsetHeight, by(w, "status").title], [width, code, before, text(w, "status")]);
+    }
   }
 });
 
@@ -782,26 +785,187 @@ test("the palette keeps its columns", async w => {
   }
 });
 
-test("the header stays one line high, and a fitted picture stays fitted when it grows", async w => {
-  const header = w.document.querySelector("header"), centred = () => w.eval("Math.abs(view.y - (canvas.clientHeight - kit.height * view.scale) / 2) < 1");
-  await openText(w, twoRegionKit(), "one.json");
-  const height = header.offsetHeight;
-  for (const code of ["ru", "es"]) { choose(w, code); equal([code, header.offsetHeight], [code, height]); }
-  choose(w, "en");
-  w.frameElement.width = 1000;
-  await until(centred);
-  choose(w, "ru");
-  equal(header.offsetHeight > height, true);
-  await until(centred);
+// ---------------------------------------------------------------- the layout
+
+const SIZES = { phone: [390, 664], "small phone": [360, 600], "phone sideways": [844, 340], tablet: [820, 1080], "half a laptop": [683, 700], laptop: [1366, 650] };
+function size(w, width, height) {
+  w.frameElement.width = width;
+  w.frameElement.height = height;
+}
+const TOOLS = ["zoomOut", "zoomIn", "fit", "highlight", "fillColour", "preview"];
+const rect = (w, selector) => w.document.querySelector(selector).getBoundingClientRect();
+function manyPaints() {
+  const data = JSON.parse(twoRegionKit());
+  data.paints = Array.from({ length: 48 }, (_, i) => ({ ...data.paints[0], number: i + 1 }));
+  data.regions = Array.from({ length: 204 }, (_, i) => ({ ...data.regions[0], paint: 1 + i % 48 }));
+  return JSON.stringify(data);
+}
+
+// The parts stand where the shape of the window wants them, and nothing lies over the picture or sticks out.
+test("the parts have their places at every size, in every language", async w => {
+  await openText(w, manyPaints(), "one.json");
+  for (const [name, [width, height]] of Object.entries(SIZES)) for (const code of ["en", "ru", "es"]) {
+    size(w, width, height);
+    choose(w, code);
+    const [header, surface, tools, aside, footer] = ["header", "#surface", "#tools", "aside", "footer"].map(one => rect(w, one));
+    const beside = surface.right <= tools.left && tools.right <= aside.left && surface.bottom <= footer.top;
+    const stacked = header.bottom <= surface.top && surface.bottom <= footer.top && footer.bottom <= tools.top && tools.bottom <= aside.top;
+    equal([name, code, beside, stacked], [name, code, width > height, width <= height]);
+    equal([name, code, w.document.documentElement.scrollWidth <= width, w.document.documentElement.scrollHeight <= height], [name, code, true, true]);
+    for (const id of TOOLS) {
+      const tool = rect(w, "#" + id), label = by(w, id).querySelector("span");
+      equal([name, code, id, tool.left >= tools.left && tool.right <= tools.right && tool.top >= tools.top && tool.bottom <= tools.bottom],
+        [name, code, id, true]);
+      equal([name, code, id, label.offsetWidth === 1 || label.scrollWidth <= by(w, id).clientWidth], [name, code, id, true]);      // hidden, or not cut off
+    }
+  }
 });
 
-test("the page fits half a laptop screen", async w => {
-  await openText(w, twoRegionKit(), "one.json");
-  for (const width of [768, 683]) for (const code of ["en", "ru", "es"]) {
-    w.frameElement.width = width;
-    choose(w, code);
-    equal([width, code, w.document.documentElement.scrollWidth <= width], [width, code, true]);
+test("the picture gets most of a phone", async w => {
+  await openText(w, manyPaints(), "one.json");
+  size(w, ...SIZES.phone);
+  equal([rect(w, "#surface").width, rect(w, "#surface").height >= 370], [390, true]);
+  size(w, ...SIZES["phone sideways"]);
+  equal([rect(w, "#surface").width >= 450, rect(w, "#surface").height >= 240], [true, true]);
+});
+
+test("fingers can hit everything on a phone", async w => {
+  await openText(w, manyPaints(), "one.json");
+  for (const name of ["phone", "small phone", "phone sideways", "tablet"]) {
+    size(w, ...SIZES[name]);
+    by(w, "menu").showPopover();
+    for (const target of w.document.querySelectorAll("body > :not(#catalog, dialog, #sheet) :is(button, select, label)")) {
+      const { width, height } = target.getBoundingClientRect();
+      if (width) equal([name, target.id || target.textContent, width >= 44 && height >= 44], [name, target.id || target.textContent, true]);
+    }
+    by(w, "menu").hidePopover();
   }
+});
+
+test("a fitted picture stays fitted when the window changes", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  for (const [width, height] of Object.values(SIZES)) {
+    size(w, width, height);
+    await until(() => w.eval("Math.abs(view.y - (canvas.clientHeight - kit.height * view.scale) / 2) < 1 && Math.abs(view.scale - fitScale()) < 1e-6"));
+  }
+});
+
+test("the header stays one line high", async w => {
+  await openText(w, twoRegionKit(), "a file with quite a long name that a phone cannot show in full.json");
+  for (const [name, [width, height]] of Object.entries(SIZES)) for (const code of ["en", "ru", "es"]) {
+    size(w, width, height);
+    choose(w, code);
+    equal([name, code, rect(w, "header").height <= 54], [name, code, true]);
+  }
+});
+
+test("the menu holds what is needed less often", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  equal(shown(by(w, "open")), false);
+  by(w, "menuButton").click();
+  equal(["chooseMenu", "open", "save", "print", "fillPicture", "language"].map(id => shown(by(w, id))), [false, true, true, true, true, true]);
+  equal([by(w, "save").disabled, shown(by(w, "saveNote"))], [true, true]);
+  by(w, "fillPicture").click();
+  equal([shown(by(w, "open")), text(w, "status")], [false, "Filled 2 regions."]);
+  by(w, "menuButton").click();
+  equal([by(w, "save").disabled, shown(by(w, "saveNote")), by(w, "fillPicture").disabled], [false, false, true]);
+  size(w, ...SIZES.phone);
+  equal([shown(by(w, "choose")), shown(by(w, "chooseMenu"))], [false, true]);
+  withCatalog(w);
+  by(w, "chooseMenu").click();
+  await until(() => cards(w).length === 5);
+  equal(shown(by(w, "menu")), false);
+  by(w, "menuButton").click();
+  equal(["chooseMenu", "save", "print", "fillPicture"].map(id => shown(by(w, id)) && !by(w, id).disabled), Array(4).fill(false));
+});
+
+test("a press beside the open menu does not paint", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.eval("selected = kit.paints[0]");
+  const canvas = by(w, "canvas"), { x, y, scale } = w.eval("view"), at = canvas.getBoundingClientRect();
+  canvas.setPointerCapture = () => {};      // works only for a real pointer
+  const tap = () => { for (const type of ["pointerdown", "pointerup"])
+    canvas.dispatchEvent(new w.PointerEvent(type, { bubbles: true, clientX: at.left + x + 50 * scale, clientY: at.top + y + 50 * scale })); };
+  by(w, "menu").showPopover();
+  tap();
+  equal(w.eval("kit.regions[0].done"), false);
+  by(w, "menu").hidePopover();
+  tap();
+  equal(w.eval("kit.regions[0].done"), true);
+});
+
+test("the recipe reads as on the printed sheet", async w => {
+  const data = JSON.parse(twoRegionKit());
+  data.paints[0].recipe = [{ pigment: "Burnt Umber", parts: 3 }, { pigment: "Titanium White", parts: 1 }];
+  await openText(w, JSON.stringify(data), "one.json");
+  const swatch = w.document.querySelector(".swatch"), recipe = "1: 3\u00a0Burnt Umber + 1\u00a0Titanium White";
+  swatch.click();
+  equal([text(w, "recipe"), shown(by(w, "recipe")), text(w, "status")], [recipe, true, ""]);
+  equal(swatch.title, recipe.slice(3));
+  size(w, ...SIZES.phone);
+  await until(() => !shown(by(w, "recipe")));
+  swatch.click();
+  equal(text(w, "status"), recipe);
+});
+
+test("a message survives the movement of the mouse", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  const move = (type, pointerType) => {
+    const { x, y, scale } = w.eval("view"), at = by(w, "canvas").getBoundingClientRect();
+    by(w, "canvas").dispatchEvent(new w.PointerEvent(type, { pointerType, bubbles: true, clientX: at.left + x + 150 * scale, clientY: at.top + y + 50 * scale }));
+  };
+  w.eval("selected = kit.paints[0], paint(kit.regions[1])");
+  move("pointermove", "mouse");
+  equal([text(w, "status"), text(w, "hover")], ["Wrong colour: this region does not take paint 1.", "Paint 2"]);
+  move("pointerleave", "mouse");
+  equal(text(w, "hover"), "");
+  move("pointermove", "touch");
+  equal(text(w, "hover"), "");
+});
+
+test("the page itself is grey", async w => {
+  await openedCatalog(w);
+  const strays = new Set();
+  for (const element of w.document.querySelectorAll("body, body *:not(.swatch, .swatch *)")) {
+    const style = w.getComputedStyle(element);
+    for (const name of ["color", "backgroundColor", "borderTopColor", "fill", "stroke"]) {
+      const [r, g, b] = (style[name].match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+      if (r !== g || g !== b) strays.add(`${element.id || element.tagName} ${name} ${style[name]}`);
+    }
+  }
+  equal([...strays], []);
+});
+
+test("a card holds its picture and its words", async w => {
+  await openedCatalog(w);
+  for (const image of w.document.querySelectorAll("#gallery img")) { image.width = 480; image.height = 460; image.src = "catalog/thumbs/capri-36.jpg"; }
+  for (const [name, [width, height]] of Object.entries(SIZES)) {
+    size(w, width, height);
+    for (const one of w.document.querySelectorAll("#gallery .card")) {
+      const [whole, mat, image, title, facts] = [one, ...[".mat", "img", "strong", ".facts"].map(q => one.querySelector(q))].map(e => e.getBoundingClientRect());
+      equal([name, image.top >= mat.top && image.bottom <= mat.bottom, title.top >= mat.bottom, facts.bottom <= whole.bottom + 1], [name, true, true, true]);
+    }
+  }
+});
+
+test("the catalog fits a phone", async w => {
+  await openedCatalog(w);
+  for (const name of ["phone", "small phone", "phone sideways"]) {
+    size(w, ...SIZES[name]);
+    const gallery = rect(w, "#gallery"), first = card(w, "sunrise").getBoundingClientRect(), second = card(w, "roofs").getBoundingClientRect();
+    equal([name, first.top === second.top, first.bottom <= gallery.bottom, rect(w, "#filters").height <= 116], [name, true, true, true]);
+    equal([name, shown(by(w, "findKind"))], [name, false]);
+    by(w, "moreFilters").click();
+    equal([name, shown(by(w, "findKind")), by(w, "moreFilters").getAttribute("aria-expanded")], [name, true, "true"]);
+    by(w, "moreFilters").click();
+    by(w, "viewTable").click();
+    equal([name, by(w, "table").scrollWidth <= by(w, "table").clientWidth], [name, true]);
+    by(w, "viewGallery").click();
+  }
+  set(w, "findKind", "painting");
+  equal(text(w, "moreFilters"), "Filters (1)");
+  size(w, ...SIZES.laptop);
+  equal([shown(by(w, "findKind")), shown(by(w, "moreFilters"))], [true, false]);
 });
 
 // ---------------------------------------------------------------- names in the chosen language
