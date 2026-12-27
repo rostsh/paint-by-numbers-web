@@ -29,6 +29,7 @@ engine of Safari. Other browsers need to be from 2024 or later.
 | Take back a step | Choose **Undo**, or press Ctrl+Z. It covers every step since you opened the picture. |
 | Begin again | Choose **Start over** in the menu. **Undo** brings the painting back. |
 | Go on with a painting | Open the page: the last painting comes back as you left it. The catalog shows how much of the other pictures is painted, and picking one goes on with it. |
+| Paint without the lines | Turn on **Remove lines**. The numbers stay, and so does **Highlight**. |
 | See the painting without lines and numbers | Turn on **Preview**. Unpainted regions are white in it. |
 | Keep the result | Choose **Save picture** in the menu once everything except the grey areas is painted. It saves a PNG without lines or numbers. |
 | Paint on paper | Choose **Print...** in the menu. The template and the recipes for mixing the paints print separately, each on its own paper: A4, Letter, A3 or Tabloid. Ctrl+P opens the same window. If the browser asks for the paper, choose the same one, in the direction that the page names. In Safari you always have to do that yourself. |

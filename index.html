@@ -40,7 +40,8 @@
 
   #surface { grid-area: surface; position: relative; overflow: hidden; background: var(--surround); }
   canvas {
-    position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair;
+    position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none;
+    cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' stroke='%23fff' stroke-width='1.2' stroke-linejoin='round'><path fill='%23a5662f' d='M26.6 2.1a2.2 2.2 0 0 1 3.3 3.3L17.5 19 13 14.5z'/><path fill='%23aaa' d='M13 14.5 17.5 19l-2.6 2.8-4.7-4.7z'/><path fill='%23222' d='M10.2 17.1l4.7 4.7C13.5 27 8 28.5 2 30c1.5-6 3-11.5 8.2-12.9z'/></svg>") 2 30, crosshair;      /* a brush that points with its tip */
     user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   }
   canvas.dragging { cursor: grabbing; }
@@ -159,6 +160,10 @@
     .swatch { height: 48px; }
     .swatch b { font-size: 17px; }
   }
+  @media (min-height: 481px) and (max-height: 600px) and (min-aspect-ratio: 1/1) {      /* room for all tools with their words */
+    #tools { gap: 0; }
+    #tools button { padding-block: 3px; }
+  }
   @media (max-width: 600px) and (max-aspect-ratio: 1/1), (max-height: 480px) {
     #tools button { width: 48px; height: 44px; }
     #tools span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -202,7 +207,7 @@
     /* Five columns and a half, so that everybody sees that more colours follow. */
     #palette { grid: repeat(2, 48px) / auto-flow max(58px, calc((100vw - 48px) / 5.5)); max-height: none; overflow: auto hidden; }
   }
-  @media (max-width: 343px) and (max-aspect-ratio: 1/1) { #tools { gap: 0; } #tools button { width: 44px; } }
+  @media (max-width: 420px) and (max-aspect-ratio: 1/1) { #tools { gap: 0; } #tools button { flex: 0 1 44px; min-width: 0; } }
   @media (max-width: 600px), (max-height: 480px) {
     #filters { padding: 8px 12px; }
     #findText { flex: 1 1 130px; min-width: 0; }
@@ -316,6 +321,7 @@
   <button id="highlight" aria-pressed="false" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16"/><path d="M12 4v16M3 12h18"/><rect class="solid" x="12" y="4" width="9" height="8"/></svg><span data-text="highlight"></span></button>
   <button id="fillColour" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path class="solid" d="M12 3c3.6 4.4 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 2.4-6.6 6-11z"/></svg><span data-text="fillColour"></span></button>
   <button id="preview" aria-pressed="false" data-hint="previewHint" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12c2.6-4.6 6-7 10-7s7.4 2.4 10 7c-2.6 4.6-6 7-10 7s-7.4-2.4-10-7z"/><circle class="solid" cx="12" cy="12" r="3"/></svg><span data-text="preview"></span></button>
+  <button id="removeLines" aria-pressed="false" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" stroke-dasharray="1.5 4"/><path d="m10 10 2.5-1.800V16"/></svg><span data-text="removeLines"></span></button>
 </div>
 
 <aside>
@@ -371,9 +377,9 @@
 
 <footer>
   <span id="status" role="status"></span>
-  <span id="hover"></span>
-  <span id="progress"></span>
-  <span id="shortProgress"></span>
+  <span id="hover" class="tool"></span>
+  <span id="progress" class="tool"></span>
+  <span id="shortProgress" class="tool"></span>
 </footer>
 
 <dialog id="ask" aria-labelledby="askText">
@@ -416,9 +422,10 @@ const hitCtx = document.createElement("canvas").getContext("2d");   // never tra
 const COMPACT = matchMedia("(max-aspect-ratio: 1/1), (max-height: 480px)");      // the layout without room for the recipe
 const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 
-let kit = null;                      // { width, height, paints, lines, regions }
+let kit = null;                      // { width, height, paints, arcs, lines, regions }
 let selected = null;                 // the chosen paint
 let highlighting = false;
+let linesOff = false;                // the numbers stay
 let previewing = false;              // colours only, as in the saved picture
 let previewCopy = null;              // { picture, changes }: the preview after that many changes
 let changes = 0;                     // of what is painted
@@ -456,6 +463,7 @@ const TEXTS = {
     ru: "Показывает только цвета, без линий и номеров",
     es: "Muestra solo los colores, sin líneas ni números",
   },
+  removeLines: { en: "Remove lines", ru: "Убрать линии", es: "Quitar líneas" },
   zoomOut: { en: "Zoom out", ru: "Уменьшить", es: "Reducir" },
   zoomIn: { en: "Zoom in", ru: "Увеличить", es: "Ampliar" },
   fit: { en: "Fit", ru: "Вписать", es: "Ajustar" },
@@ -871,6 +879,12 @@ function arcLine(arc) {
   return { path, box: [left, top, right - left, bottom - top] };
 }
 
+// Tells every arc which regions meet at it: two, or one at the edge of the picture.
+function findSides(arcs, regions) {
+  for (const arc of arcs) arc.sides = [];
+  for (const r of regions) for (const entry of r.rings.flat()) arcs[entry < 0 ? -entry - 1 : entry].sides.push(r);
+}
+
 // The lines of all arcs, joined into one path for each part of the picture. One long path is drawn far sooner than
 // thousands of short ones.
 function joinLines(arcs, width, height) {
@@ -895,19 +909,21 @@ function readKit(text) {
       return arc.map(v => v * data.unit);
     });
   }
+  const arcs = data.arcs.map(arcLine);
+  const regions = data.regions.map(r => {
+    let outline;      // few regions ever need it, and to make all of them takes most of the time of opening a kit
+    const region = { ...r, path: regionPath(r.rings, data.arcs), done: false, spot: null,
+                     viewSpot: null,      // stands in while `spot` is out of sight
+                     get outline() { return outline ??= regionOutline(r.rings, data.arcs); } };
+    if (r.kind !== "grey")      // the place for its number; kits written before 2026-12-25 have no circle
+      region.spot = r.circle ? { x: r.circle[0], y: r.circle[1], room: r.circle[2] } : roomiestSpot(region.outline, boxArea(r.box));
+    return region;
+  });
+  findSides(arcs, regions);
   return {
     width: data.picture.width, height: data.picture.height,
     paints: data.paints.map(p => ({ ...p, total: 0, done: 0 })),
-    lines: joinLines(data.arcs.map(arcLine), data.picture.width, data.picture.height),
-    regions: data.regions.map(r => {
-      let outline;      // few regions ever need it, and to make all of them takes most of the time of opening a kit
-      const region = { ...r, path: regionPath(r.rings, data.arcs), done: false, spot: null,
-                       viewSpot: null,      // stands in while `spot` is out of sight
-                       get outline() { return outline ??= regionOutline(r.rings, data.arcs); } };
-      if (r.kind !== "grey")      // the place for its number; kits written before 2026-12-25 have no circle
-        region.spot = r.circle ? { x: r.circle[0], y: r.circle[1], room: r.circle[2] } : roomiestSpot(region.outline, boxArea(r.box));
-      return region;
-    }),
+    arcs, lines: joinLines(arcs, data.picture.width, data.picture.height), regions,
   };
 }
 
@@ -1458,21 +1474,42 @@ function drawPreview(regions, dots) {
   ctx.restore();
 }
 
+// The colour that a region has by now, or null. A painted grey region takes its paint's colour.
+const colourOf = r => r.done ? r.paint.color : r.kind === "grey" ? r.color : null;
+
+// Regions that meet cover the pixels of their border only partly, and white shines through. The lines hide that.
+// Without lines, each border between two coloured regions is drawn in the colour of the smaller one, because a thin
+// region would otherwise lose too much. One path for each colour is drawn far sooner than thousands of short ones.
+function drawSeams(area) {
+  const seams = new Map();
+  for (const { path, box, sides: [a, b] } of kit.arcs) {
+    if (!b || !colourOf(a) || !colourOf(b) || !overlaps(box, area)) continue;
+    const colour = colourOf(a.area < b.area ? a : b);
+    if (!seams.has(colour)) seams.set(colour, new Path2D());
+    seams.get(colour).addPath(path);
+  }
+  ctx.lineWidth = 1 / (view.scale * (window.devicePixelRatio || 1));      // browsers draw wider lines far more slowly
+  for (const [colour, path] of seams) { ctx.strokeStyle = colour; ctx.stroke(path); ctx.stroke(path); }      // once lets some white through
+}
+
 function drawPainting(regions, area) {
   const { scale } = view, inner = viewArea(10);
 
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, kit.width, kit.height);
   for (const r of regions) {
-    if (!r.done && r.kind !== "grey") continue;
-    ctx.fillStyle = r.done ? r.paint.color : r.color;      // a painted grey region takes its paint's colour
+    if (!colourOf(r)) continue;
+    ctx.fillStyle = colourOf(r);
     ctx.fill(r.path, "evenodd");
   }
 
   ctx.lineJoin = "round";
-  ctx.strokeStyle = "#555";
-  ctx.lineWidth = clamp(scale, 0.6, 1.5) / scale;
-  for (const line of kit.lines) if (overlaps(line.box, area)) ctx.stroke(line.path);
+  if (linesOff) drawSeams(area);
+  else {
+    ctx.strokeStyle = "#555";
+    ctx.lineWidth = clamp(scale, 0.6, 1.5) / scale;
+    for (const line of kit.lines) if (overlaps(line.box, area)) ctx.stroke(line.path);
+  }
 
   if (highlighting && selected) {
     ctx.fillStyle = "rgba(0, 200, 255, .45)";
@@ -1642,7 +1679,7 @@ function newPicture(width, height) {
 // their border only partly, so each region first gets an edge in its own colour, 3 pixels wide. Without it
 // the border would shine through. `dots` is the number of pixels per unit.
 function drawColours(c, regions, dots) {
-  const colour = r => r.done ? r.paint.color : r.kind === "grey" ? r.color : "#ffffff";
+  const colour = r => colourOf(r) || "#ffffff";
   c.lineWidth = 3 / dots;
   c.lineJoin = "round";
   for (const r of regions) { c.strokeStyle = colour(r); c.stroke(r.path); }
@@ -1852,7 +1889,9 @@ function refresh() {      // everything that depends on the selection or on what
   $("undo").disabled = !steps.length;
   $("startOver").disabled = !kit.regions.some(r => r.done);
   $("highlight").disabled = !selected || previewing;
+  $("removeLines").disabled = previewing;      // it has none
   $("preview").setAttribute("aria-pressed", previewing);
+  $("removeLines").setAttribute("aria-pressed", linesOff);
   $("highlight").setAttribute("aria-pressed", highlighting);
   const count = { done: countRegions("done"), total: countRegions("total") };
   $("progress").textContent = t("progress", count);
@@ -1967,6 +2006,7 @@ $("preview").onclick = () => {
   if (previewing) say("previewOn"); else say();
   refresh();
 };
+$("removeLines").onclick = () => { linesOff = !linesOff; refresh(); };
 $("fillColour").onclick = () => fill([selected]);
 $("fillPicture").onclick = () => fill(kit.paints);
 $("undo").onclick = undo;

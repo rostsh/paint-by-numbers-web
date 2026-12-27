@@ -440,6 +440,21 @@ test("closing returns to the painting", async w => {
   equal(w.eval("({ ...view })"), before);
 });
 
+test("the bottom line says nothing of the painting while the catalog is open", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.eval("showHover(kit.regions[0])");
+  const words = () => ["hover", "progress", "shortProgress"].filter(id => shown(by(w, id)));
+  for (const [size_, here] of [["laptop", ["hover", "progress"]], ["phone", ["hover", "shortProgress"]]]) {
+    size(w, ...SIZES[size_]);
+    equal([size_, words()], [size_, here]);
+    const height = rect(w, "footer").height;
+    w.openCatalog();
+    equal([size_, words(), text(w, "status"), rect(w, "footer").height], [size_, [], "", height]);
+    by(w, "closeCatalog").click();
+    equal([size_, words()], [size_, here]);
+  }
+});
+
 test("the painting tools rest while the catalog is open", async w => {
   const aside = w.document.querySelector("aside");
   const state = () => [w.getComputedStyle(by(w, "print")).display !== "none", !by(w, "tools").inert, !by(w, "surface").inert, !aside.inert,
@@ -910,7 +925,7 @@ function size(w, width, height) {
   w.frameElement.width = width;
   w.frameElement.height = height;
 }
-const TOOLS = ["undo", "zoomOut", "zoomIn", "fit", "highlight", "fillColour", "preview"];
+const TOOLS = ["undo", "zoomOut", "zoomIn", "fit", "highlight", "fillColour", "preview", "removeLines"];
 const rect = (w, selector) => w.document.querySelector(selector).getBoundingClientRect();
 function manyPaints() {
   const data = JSON.parse(twoRegionKit());
@@ -1618,6 +1633,66 @@ test("Ctrl+Z undoes, but only at the painting", async w => {
   equal(painted(w), [true, false]);
   undo("я", "KeyZ");      // the same key with a Russian keyboard
   equal(painted(w), [false, false]);
+});
+
+// The colours on a level line across the picture, from x1 to x2 and at y, in units of the kit.
+function across(w, x1, x2, y) {
+  w.draw();
+  const data = w.eval(`(() => { const at = (v, from) => Math.round((from + v * view.scale) * devicePixelRatio);
+    const left = at(${x1}, view.x); return ctx.getImageData(left, at(${y}, view.y), at(${x2}, view.x) - left, 1).data; })()`);
+  return Array.from({ length: data.length / 4 }, (_, i) => [...data.slice(4 * i, 4 * i + 3)]);
+}
+const plainWhite = colours => colours.every(c => c.join() === "255,255,255");
+
+test("without lines, the numbers and the highlight stay", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  equal(plainWhite(across(w, 95, 105, 20)), false);      // the line between the regions
+  by(w, "removeLines").click();
+  equal(by(w, "removeLines").getAttribute("aria-pressed"), "true");
+  equal([plainWhite(across(w, 5, 195, 20)), plainWhite(across(w, 40, 60, 50)), plainWhite(across(w, 140, 160, 50))], [true, false, false]);
+  w.eval("select(kit.paints[0])");
+  by(w, "highlight").click();
+  equal([plainWhite(across(w, 5, 90, 20)), plainWhite(across(w, 110, 195, 20))], [false, true]);
+  by(w, "highlight").click();
+  w.eval("paint(kit.regions[0])");
+  equal(across(w, 5, 90, 50).every(c => c.join() === "255,0,0"), true);      // painted, and its number is gone
+  by(w, "removeLines").click();
+  equal([by(w, "removeLines").getAttribute("aria-pressed"), plainWhite(across(w, 95, 105, 20))], ["false", false]);
+});
+
+test("without lines, no gap shows between painted regions", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.eval("fill(kit.paints)");
+  by(w, "removeLines").click();
+  for (const shift of [0, 0.25, 0.5, 0.75]) {      // the border runs through the pixels in different places
+    w.eval(`fit(), view.x = Math.floor(view.x) + ${shift}`);
+    const green = Math.max(...across(w, 95, 105, 50).map(c => c[1]));      // neither red nor blue has any
+    equal([shift, green <= 5], [shift, true]);      // at most 3 of 255 are left, and 48 to 63 with a gap
+  }
+});
+
+test("the lines come back only when asked, and the preview has none to remove", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  by(w, "removeLines").click();
+  by(w, "preview").click();
+  equal([by(w, "removeLines").disabled, plainWhite(across(w, 5, 195, 50))], [true, true]);
+  by(w, "preview").click();
+  equal([by(w, "removeLines").disabled, plainWhite(across(w, 95, 105, 20)), plainWhite(across(w, 40, 60, 50))], [false, true, false]);
+  await openText(w, manyPaints(), "two.json");
+  equal(by(w, "removeLines").getAttribute("aria-pressed"), "true");
+});
+
+test("a brush is the pointer on the picture", async w => {
+  const pointer = w.getComputedStyle(by(w, "canvas")).cursor;
+  const [, address, x, y] = /^url\("(data:image\/svg\+xml,.+)"\) (\d+) (\d+), crosshair$/.exec(pointer) || [];
+  const image = new w.Image();
+  image.src = address;
+  await image.decode();
+  equal([image.width, image.height], [32, 32]);      // browsers ignore a pointer that is too large
+  const c = Object.assign(w.document.createElement("canvas"), { width: 32, height: 32 }).getContext("2d");
+  c.drawImage(image, 0, 0);
+  const alpha = (px, py) => c.getImageData(px, py, 1, 1).data[3];
+  equal([alpha(+x, +y) > 0, alpha(0, 0), alpha(31, 31)], [true, 0, 0]);      // it points with the tip of its hair
 });
 
 test("the preview shows the present painting after an undo", async w => {
