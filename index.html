@@ -338,6 +338,7 @@
     <h3 data-text="template"></h3>
     <label><span data-text="paper"></span> <select id="templatePaper" autocomplete="off"></select></label>
     <p id="missing" role="status"></p>
+    <p id="paperNote" class="quiet"></p>
     <button id="printTemplate" data-text="printTemplate"></button>
   </section>
   <section>
@@ -578,6 +579,16 @@ const TEXTS = {
     en: "Regions too small for a number on this paper: {count} of {total}.",
     ru: "Участков, слишком мелких для номера на этой бумаге: {count} из {total}.",
     es: "Zonas demasiado pequeñas para un número en este papel: {count} de {total}.",
+  },
+  paperNoteWide: {
+    en: "If the browser asks, choose the same paper, landscape.",
+    ru: "Если браузер спросит, выберите ту же бумагу и альбомную ориентацию.",
+    es: "Si el navegador lo pregunta, elige el mismo papel en horizontal.",
+  },
+  paperNoteTall: {
+    en: "If the browser asks, choose the same paper, portrait.",
+    ru: "Если браузер спросит, выберите ту же бумагу и книжную ориентацию.",
+    es: "Si el navegador lo pregunta, elige el mismo papel en vertical.",
   },
   allNumbers: { en: "Every number fits on this paper.", ru: "На этой бумаге помещаются все номера.", es: "En este papel caben todos los números." },
   printTemplate: { en: "Print template", ru: "Распечатать схему", es: "Imprimir plantilla" },
@@ -882,11 +893,15 @@ function showKit(loaded, about) {
   $("fileName").textContent = kit.heading();
   for (const id of ["zoomIn", "zoomOut", "fit", "print", "preview"]) $(id).disabled = false;
   showHover();
+  buildPalette();      // before the view is set, because the palette takes room from the picture
   const before = progressOf(kit.id), same = before?.check === kit.check;
   if (!same || !restore(before)) fit();
-  buildPalette();
+  refresh();
   remember(LAST, kit.id);
-  say(!kept ? "notKept" : before && !same ? "kitChanged" : "ready");
+  if (!kept) say("notKept");
+  else if (before && !same) say("kitChanged");
+  else if (selected && COMPACT.matches) sayColour();
+  else say("ready");
 }
 
 // ---------------------------------------------------------------- saved progress
@@ -916,24 +931,48 @@ function progressOf(id) {
   } catch { return null; }      // damaged
 }
 
-function keep() {
+function doneBits() {
   const bytes = new Uint8Array(Math.ceil(kit.regions.length / 8));
   kit.regions.forEach((r, i) => { if (r.done) bytes[i >> 3] |= 1 << (i & 7); });
+  return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(""));
+}
+
+function setDone(done) {      // paints the regions that `doneBits` has noted, and no others
+  let bits = "";
+  try { bits = atob(done); } catch { }
+  const noted = kit.regions.map((r, i) => !!r.paint && (bits.charCodeAt(i >> 3) >> (i & 7) & 1) === 1);
+  change(kit.regions.filter((r, i) => r.done && !noted[i]), false);
+  change(kit.regions.filter((r, i) => !r.done && noted[i]), true);
+}
+
+function keep() {
   const { scale, x, y } = view;
   kept = remember(entryOf(kit.id), JSON.stringify({
-    check: kit.check, done: btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join("")),
+    check: kit.check, done: doneBits(),
     count: countRegions("done"), total: countRegions("total"), paint: selected?.number,
     view: fitted ? null : [scale, (canvas.clientWidth / 2 - x) / scale, (canvas.clientHeight / 2 - y) / scale],
   }));
 }
 
+// Another window may have painted the same picture. Its painting counts here too, or the next save would undo it.
+// While nothing can be stored, the painting on the screen is the only one.
+function catchUp() {
+  const entry = kit && kept && progressOf(kit.id);
+  if (!entry || entry.check !== kit.check || entry.done === doneBits()) return;
+  setDone(entry.done);
+  steps = [];
+  refresh();
+}
+window.addEventListener("storage", event => { if (kit && event.key === entryOf(kit.id)) catchUp(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) catchUp(); });      // a sleeping window hears nothing
+window.addEventListener("pageshow", catchUp);
+
 function restore({ done, paint, view: place }) {      // returns whether it has set the view
-  let bits = "";
-  try { bits = atob(done); } catch { }
-  change(kit.regions.filter((r, i) => r.paint && bits.charCodeAt(i >> 3) >> (i & 7) & 1), true);
+  setDone(done);
   selected = kit.paints.find(p => p.number === paint) || null;
   if (!Array.isArray(place) || !(place[0] > 0)) return false;
   view.scale = place[0];
+  shownSize = sizeNow();
   zoom(1, place[1] * view.scale + view.x, place[2] * view.scale + view.y, canvas.clientWidth / 2, canvas.clientHeight / 2);
   return true;
 }
@@ -962,7 +1001,8 @@ async function start() {
     if (turn !== opening) return;
     if (own?.id === last && await openKit(ownKit(own.name, () => own.text))) return;
   } else if (last) {
-    await loadCatalog();
+    let wanted;
+    do { wanted = language; await loadCatalog(); } while (wanted !== language);      // the reader may change it meanwhile
     if (turn !== opening) return;
     const picture = catalog?.find(p => p.id === last);
     if (picture && await pick(picture)) return;
@@ -1502,6 +1542,7 @@ function showMissing() {
   const scale = templateScale($("templatePaper").value) / POINT, numbered = kit.regions.filter(r => r.spot);
   const count = numbered.filter(r => numberSize(r.paint.number, r.spot, scale) < LEAST_NUMBER).length;
   $("missing").textContent = count ? t("missing", { count, total: numbered.length }) : t("allNumbers");
+  $("paperNote").textContent = t(isWide() ? "paperNoteWide" : "paperNoteTall");
 }
 
 function openPrinting() {
@@ -1577,7 +1618,13 @@ async function printPage(template) {
     window.print();
   } finally { for (const button of buttons) button.disabled = false; }
 }
-window.addEventListener("afterprint", () => document.body.classList.remove("printing"));
+// On a phone "afterprint" can come while the preview is still being drawn. So the page takes its usual look for
+// printing back at the next press or key instead.
+function endPrinting() {
+  document.body.classList.remove("printing");
+  $("pageStyle").textContent = "";
+}
+for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, endPrinting, true);
 
 // ---------------------------------------------------------------- the palette
 
@@ -1599,14 +1646,18 @@ function buildPalette() {
     button.onclick = () => select(p);
     return button;
   }));
-  refresh();
 }
 
 const chosenText = () => t("chosen", { number: selected.number, recipe: recipeOf(selected) });
 
+function sayColour() {
+  const paint = selected;
+  say("chosen", { number: paint.number, recipe: () => recipeOf(paint) });
+}
+
 function select(paint) {
   selected = paint;
-  if (COMPACT.matches) say("chosen", { number: paint.number, recipe: () => recipeOf(paint) }); else say();
+  if (COMPACT.matches) sayColour(); else say();
   refresh();
 }
 
@@ -1778,11 +1829,15 @@ canvas.addEventListener("contextmenu", event => {      // the right button; a fi
   if (kit && !press) pickColour(regionAt(event.offsetX, event.offsetY));
 });
 
+const sizeNow = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
+let shownSize = sizeNow();      // of the canvas, when the view was last placed in it
 new ResizeObserver(() => {
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(canvas.clientWidth * dpr);
   canvas.height = Math.round(canvas.clientHeight * dpr);
-  if (kit && fitted) fit(); else if (kit) viewChanged();
+  const before = shownSize, now = shownSize = sizeNow();
+  if (kit && fitted) fit();
+  else if (kit) moveTo(view.x + (now.width - before.width) / 2, view.y + (now.height - before.height) / 2);      // the middle stays
 }).observe(canvas);
 
 for (const [code, name] of Object.entries(LANGUAGES)) {

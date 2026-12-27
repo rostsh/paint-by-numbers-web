@@ -46,7 +46,7 @@ bottom of the window.
   the page says so, and asks before another picture replaces the painting.
 - Of your own kit files, only the last one reopens by itself. Open an earlier one again, and its painting comes
   back too, even if the file has another name.
-- Paint a picture in one window only. With two, the painting of the window you used last is stored.
+- Two windows of the same browser with the same picture show the same painting.
 - On the printed template, regions too small for a readable number have none. The print window says how many
   that are on the paper you choose. Larger paper has room for more numbers.
 - Browsers limit the size of a picture. A kit with more than about 268 million pixels, or fewer in

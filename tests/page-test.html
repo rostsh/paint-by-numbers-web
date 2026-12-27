@@ -33,12 +33,11 @@ async function until(condition) {
 // A new page, as after a reload. It loads the catalog at once, so the answers have to be there before its script
 // runs. Its own variables are not properties of the window: read them with w.eval("kit").
 let source = null;
-async function freshPage(answers) {
+async function freshPage(answers) {      // `answers` may also hold a size, `at`, and `beside` to keep the earlier page
   source ??= (await (await fetch("../index.html")).text()).replace("<head>", '<head><base href="../">');
-  for (const old of document.querySelectorAll("iframe")) old.remove();
+  if (!answers?.beside) for (const old of document.querySelectorAll("iframe")) old.remove();
   const frame = document.createElement("iframe");
-  frame.width = 1200;
-  frame.height = 800;
+  [frame.width, frame.height] = answers?.at || [1200, 800];
   document.body.append(frame);
   const w = frame.contentWindow;
   w.failures = [];
@@ -963,6 +962,77 @@ test("a fitted painting reopens fitted, whatever the window", async w => {
   await until(() => next.eval("Math.abs(view.scale - fitScale()) < 1e-6 && canvas.clientWidth === 390"));
 });
 
+test("a zoomed painting does not drift from one visit to the next", async w => {
+  const answers = { kit: manyPaints(), at: SIZES.tablet };
+  w = await freshPage(answers);
+  await until(() => cards(w).length === 5);
+  await picked(w, "rye-24");
+  w.zoom(4, 300, 200);
+  await pause(200);
+  const place = placeOf(w);
+  for (let visit = 0; visit < 2; visit++) {
+    const next = await reopened(answers);
+    await pause(200);
+    near(placeOf(next), place);
+  }
+});
+
+test("turning the window keeps the middle of the view", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.zoom(4, 300, 200);
+  const place = placeOf(w);
+  for (const name of ["phone", "phone sideways", "laptop"]) {
+    size(w, ...SIZES[name]);
+    await pause(100);
+    near(placeOf(w), place);
+  }
+});
+
+test("a phone shows the recipe of the colour that was chosen before", async w => {
+  await picked(w, "rye-24");
+  w.eval("select(kit.paints[1])");
+  equal(text(await reopened(), "status"), w.t("ready"));
+  equal(text(await reopened({ at: SIZES.phone }), "status"), "2: Blue, unmixed");
+});
+
+test("a change of the language during the start does not lose the last painting", async w => {
+  await picked(w, "rye-24");
+  const en = later(), next = await freshPage({ slow: { [namesAddress("en")]: en.promise } });
+  choose(next, "ru");
+  en.arrive();
+  await until(() => next.eval("kit"));
+  equal([text(next, "fileName"), shown(by(next, "catalog"))], ["Рожь, Иван Шишкин", false]);
+});
+
+test("two windows with the same picture share its painting", async w => {
+  await picked(w, "rye-24");
+  const other = await freshPage({ beside: true });
+  await until(() => other.eval("kit"));
+  paintLeft(w);
+  await until(() => painted(other)[0]);
+  equal([text(other, "progress"), by(other, "undo").disabled], ["1 of 2 regions painted", true]);
+  other.zoom(2);
+  await pause(200);      // stores the view of the other window, and with it the painting
+  equal(w.eval("progressOf('rye-24').count"), 1);
+  other.eval("selected = kit.paints[1], paint(kit.regions[1])");
+  await until(() => painted(w)[1]);
+  by(other, "undo").click();
+  await until(() => !painted(w)[1]);
+  equal([painted(w), painted(other)], [[true, false], [true, false]]);
+});
+
+test("a window that was asleep catches up", async w => {
+  await picked(w, "rye-24");
+  paintLeft(w);
+  const now = localStorage.getItem("painting:rye-24");
+  by(w, "undo").click();
+  w.addEventListener("storage", event => event.stopImmediatePropagation(), true);
+  localStorage.setItem("painting:rye-24", now);      // as another window would, but without the event
+  await pause(50);
+  w.document.dispatchEvent(new w.Event("visibilitychange"));
+  equal(painted(w), [true, false]);
+});
+
 test("an own kit reopens too", async w => {
   await openText(w, twoRegionKit(), "one.json");
   paintLeft(w);
@@ -1072,12 +1142,16 @@ test("template and recipes print apart, each on its paper", async w => {
   await openText(w, twoRegionKit(), "one.json");      // twice as wide as high
   const prints = openedPrinting(w);
   equal([by(w, "printing").open, choices(w, "templatePaper")], [true, ["A4", "Letter", "A3", "Tabloid"]]);
+  equal(text(w, "paperNote"), "If the browser asks, choose the same paper, landscape.");
   set(w, "templatePaper", "A3");
   set(w, "recipePaper", "Letter");
   by(w, "printTemplate").click();
   await until(() => prints.length === 1);
   equal(prints[0], { page: "@page { size: 420mm 297mm; margin: 10mm; }", template: true, recipes: false, width: "396mm", swatches: 0 });
-  equal([by(w, "printing").open, w.document.body.classList.contains("printing")], [true, false]);
+  const printing = () => w.document.body.classList.contains("printing");
+  equal([by(w, "printing").open, printing()], [true, true]);      // a phone may still be drawing its preview after "afterprint"
+  send(w, "pointerdown", 0, 0);
+  equal([printing(), text(w, "pageStyle")], [false, ""]);
   by(w, "printRecipes").click();
   await until(() => prints.length === 2);
   equal(prints[1], { page: "@page { size: 215.9mm 279.4mm; margin: 10mm; }", template: false, recipes: true, width: "396mm", swatches: 2 });
