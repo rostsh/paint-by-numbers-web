@@ -724,7 +724,7 @@ test("a page from disk explains itself in every language", async w => {
 
 // The words on the page that do not come from the table, apart from names out of kits and catalogs.
 function strayWords(w) {
-  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "one.json", "Rye, Ivan Shishkin", ...pictures.flatMap(p => [p.name, p.artist])]);
+  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "one.json", "Rye, Ivan Shishkin", "A4", "Letter", "A3", "Tabloid", ...pictures.flatMap(p => [p.name, p.artist])]);
   const seen = [w.document.title];
   for (const element of w.document.querySelectorAll("body, body *:not(script)")) {
     for (const node of element.childNodes) if (node.nodeType === 3) seen.push(node.data);
@@ -764,7 +764,10 @@ test("every word comes from the table", async w => {
   await openText(w, twoRegionKit(), "one.json");
   paintLeft(w);
   w.eval('kit.regions[1].kind = "grey"');      // so that paint 2 is only for grey areas
-  check("painting and printed sheet", () => w.writeRecipes(true));
+  check("painting and printed sheet", () => w.writeRecipes("A4", true));
+  w.openPrinting();
+  check("print window");
+  by(w, "printing").close();
   const answer = openText(w, twoRegionKit(), "one.json");
   await until(() => by(w, "ask").open);
   check("question");
@@ -781,7 +784,7 @@ test("the bottom line keeps its height", async w => {
     const before = footer.offsetHeight;
     for (const code of ["en", "ru", "es"]) {
       choose(w, code);
-      w.say("tooSmall", { count: 138 });
+      w.say("notKept");
       equal([width, code, footer.offsetHeight, by(w, "status").title], [width, code, before, text(w, "status")]);
     }
   }
@@ -1051,6 +1054,80 @@ test("the page says when it cannot store anything", async w => {
   equal(text(w, "status"), "This browser does not let the page save your painting. It is lost when the page closes.");
 });
 
+// ---------------------------------------------------------------- printing
+
+// Opens the print window. Printing itself is replaced: it notes what the paper would show.
+function openedPrinting(w) {
+  const prints = [];
+  w.print = () => {
+    prints.push({ page: text(w, "pageStyle"), template: !by(w, "templatePage").hidden, recipes: !by(w, "recipes").hidden,
+      width: by(w, "template").style.width, swatches: w.document.querySelectorAll("#recipes i").length });
+    w.dispatchEvent(new w.Event("afterprint"));
+  };
+  by(w, "print").click();
+  return prints;
+}
+
+test("template and recipes print apart, each on its paper", async w => {
+  await openText(w, twoRegionKit(), "one.json");      // twice as wide as high
+  const prints = openedPrinting(w);
+  equal([by(w, "printing").open, choices(w, "templatePaper")], [true, ["A4", "Letter", "A3", "Tabloid"]]);
+  set(w, "templatePaper", "A3");
+  set(w, "recipePaper", "Letter");
+  by(w, "printTemplate").click();
+  await until(() => prints.length === 1);
+  equal(prints[0], { page: "@page { size: 420mm 297mm; margin: 10mm; }", template: true, recipes: false, width: "396mm", swatches: 0 });
+  equal([by(w, "printing").open, w.document.body.classList.contains("printing")], [true, false]);
+  by(w, "printRecipes").click();
+  await until(() => prints.length === 2);
+  equal(prints[1], { page: "@page { size: 215.9mm 279.4mm; margin: 10mm; }", template: false, recipes: true, width: "396mm", swatches: 2 });
+  by(w, "swatches").click();
+  by(w, "printRecipes").click();
+  await until(() => prints.length === 3);
+  equal(prints[2].swatches, 0);
+});
+
+test("the print window says how many numbers the paper has no room for", async w => {
+  const data = JSON.parse(twoRegionKit());
+  data.regions[1].circle = [150, 50, 0.4];
+  await openText(w, JSON.stringify(data), "one.json");
+  openedPrinting(w);
+  set(w, "templatePaper", "A4");
+  equal(text(w, "missing"), "Regions too small for a number on this paper: 1 of 2.");
+  set(w, "templatePaper", "A3");
+  equal(text(w, "missing"), "Every number fits on this paper.");
+  choose(w, "ru");
+  equal(text(w, "missing"), "На этой бумаге помещаются все номера.");
+});
+
+test("the papers are remembered", async w => {
+  const usualPaper = w.eval("usualPaper");
+  equal(["en-US", "es-US", "en-CA", "en-GB", "ru", "ru-RU"].map(usualPaper), ["Letter", "Letter", "Letter", "A4", "A4", "A4"]);
+  await picked(w, "rye-24");
+  openedPrinting(w);
+  equal(by(w, "templatePaper").value, usualPaper(navigator.language));
+  set(w, "templatePaper", "Tabloid");
+  set(w, "recipePaper", "A3");
+  const next = await reopened();
+  openedPrinting(next);
+  equal([by(next, "templatePaper").value, by(next, "recipePaper").value], ["Tabloid", "A3"]);
+});
+
+test("a browser with small pictures gets smaller ones", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  const real = w.HTMLCanvasElement.prototype.getContext;
+  w.HTMLCanvasElement.prototype.getContext = function (...args) { return this.width * this.height > 5000 ? null : real.apply(this, args); };
+  const picture = w.paintedPicture();
+  equal([picture.width < 200, picture.width * picture.height > 2500, Math.round(picture.width / picture.height)], [true, true, 2]);
+  w.HTMLCanvasElement.prototype.getContext = function (...args) {      // Safari gives a context that draws nothing
+    const c = real.apply(this, args);
+    if (this.width * this.height > 1e6) c.fillRect = c.fill = c.stroke = () => {};
+    return c;
+  };
+  const { picture: template } = w.drawTemplate("A3");
+  equal([template.width * template.height <= 1e6, Math.round(template.width / template.height)], [true, 2]);
+});
+
 // ---------------------------------------------------------------- undo
 
 test("undo takes back every kind of step", async w => {
@@ -1152,6 +1229,14 @@ test("two fingers that touch and lift without moving do not paint", async w => {
   send(w, "pointerup", x, y);
   send(w, "pointerup", x + 40, y, second);
   equal(painted(w), [false, false]);
+});
+
+test("a press whose end was lost does not block the next one", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.eval("selected = kit.paints[0]");
+  send(w, "pointerdown", ...spotOf(w, 150, 50), { pointerId: 7, isPrimary: true });
+  tap(w, 50, 50, { pointerId: 8, isPrimary: true });
+  equal(painted(w), [true, false]);
 });
 
 test("one finger moves the picture, and a cancelled touch does nothing", async w => {

@@ -12,7 +12,8 @@ and nothing you do leaves your browser.
    window.
 2. Pick a colour in the palette, then click the regions with its number.
 
-It was tested in Chrome and Edge on Windows.
+It was tested in Chrome and Edge on Windows, with phone and tablet sizes imitated there. Other browsers need
+to be from 2024 or later.
 
 | To | Do this |
 |---|---|
@@ -30,7 +31,7 @@ It was tested in Chrome and Edge on Windows.
 | Go on with a painting | Open the page: the last painting comes back as you left it. The catalog shows how much of the other pictures is painted, and picking one goes on with it. |
 | See the painting without lines and numbers | Turn on **Preview**. Unpainted regions are white in it. |
 | Keep the result | Choose **Save picture** in the menu once everything except the grey areas is painted. It saves a PNG without lines or numbers. |
-| Paint on paper | Choose **Print instructions** in the menu. It prints the template and the recipes for mixing the paints, one page each. Untick **with colour swatches** to print the recipes without them. |
+| Paint on paper | Choose **Print...** in the menu. The template and the recipes for mixing the paints print separately, each on its own paper: A4, Letter, A3 or Tabloid. If the browser's print window asks for the paper, choose the same one. |
 
 The tools stand between the picture and the palette. On a computer each has its word. On a phone the palette
 lies below the picture and scrolls sideways, and the recipe of the colour you choose appears above the tools.
@@ -46,10 +47,10 @@ bottom of the window.
 - Of your own kit files, only the last one reopens by itself. Open an earlier one again, and its painting comes
   back too, even if the file has another name.
 - Paint a picture in one window only. With two, the painting of the window you used last is stored.
-- On the printed template, regions too small for a readable number have none. The page tells you how many
-  there are.
-- Browsers limit the size of a picture. A kit with more than about 268 million pixels is saved at the
-  largest size that fits.
+- On the printed template, regions too small for a readable number have none. The print window says how many
+  that are on the paper you choose. Larger paper has room for more numbers.
+- Browsers limit the size of a picture. A kit with more than about 268 million pixels, or fewer in
+  some browsers, is saved at the largest size that fits.
 - You can also download `index.html` and open it from your disk. The catalog does not work there, because
   browsers do not let such a page read other files. **Open kit...** does.
 

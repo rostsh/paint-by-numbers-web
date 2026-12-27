@@ -145,7 +145,7 @@
 
   /* Room for fingers. iPhones enlarge the page when a field with text below 16 px is used. */
   @media (pointer: coarse), (max-aspect-ratio: 1/1), (max-height: 480px) {
-    button:not(.card), select, input[type="search"], #menu label { min-width: 44px; min-height: 44px; }
+    button:not(.card), select, input[type="search"], label { min-width: 44px; min-height: 44px; }
     select, input[type="search"] { font-size: 16px; }
     header { padding-block: 4px; }
   }
@@ -207,10 +207,19 @@
     #table td[data-words]::after { content: attr(data-words); font-size: 14px; }
   }
 
+  #printing { width: 400px; }
+  #printing h2 { margin: 0; font-size: 18px; }
+  #printing h3 { margin: 0; font-size: 15px; }
+  #printing section { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+  #printing label { display: flex; align-items: center; gap: 8px; }
+  #printing select { flex: 1; }
+  #printing p { margin: 0; }
+  #printing section > button { justify-self: start; }
+  #printing div { margin-top: 14px; }
+
   /* The printed pages. On screen they are laid out out of sight, so that the recipes can be measured. */
   #sheet { position: fixed; top: 0; left: -400mm; visibility: hidden; background: #fff; color: #000; }
-  #template { display: block; margin: 0 auto; }
-  #recipes { width: 190mm; }
+  #template { display: block; max-width: 100%; margin: 0 auto; }
   #recipes h1 { font-size: 1.5em; margin: 0; }
   #recipes p { margin: .3em 0 .8em; }
   #recipes ul { list-style: none; margin: 0; padding: 0; columns: 21em; column-gap: 2em; }
@@ -220,16 +229,13 @@
   }
   #recipes b { flex: none; width: 1.8em; text-align: right; font-size: 1.25em; }
   #recipes i { flex: none; width: 3.2em; height: 1.8em; border: .2mm solid #555; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  @page { size: portrait; margin: 10mm; }
-  @page wide { size: landscape; margin: 10mm; }
   @media print {
     body.printing { display: block; height: auto; padding: 0; background: #fff; }
     body.printing > :not(#sheet) { display: none; }
     body.printing #sheet { position: static; visibility: visible; }
-    #templatePage { break-after: page; }
-    #templatePage.wide { page: wide; }
   }
 </style>
+<style id="pageStyle"></style>      <!-- the paper of the next print -->
 </head>
 <body>
 <!-- The words are in the table TEXTS below. An element names its entry: data-text for its content, data-hint for the
@@ -246,8 +252,7 @@
   <button id="open" data-text="open"></button>
   <button id="save" class="tool" data-text="save" disabled></button>
   <small id="saveNote" class="tool" data-text="saveHint" hidden></small>
-  <button id="print" class="tool" data-text="print" data-hint="printHint" disabled></button>
-  <label class="tool"><input id="swatches" type="checkbox" checked> <span data-text="swatches"></span></label>
+  <button id="print" class="tool" data-text="print" disabled></button>
   <button id="fillPicture" class="tool" data-text="fillPicture" disabled></button>
   <button id="startOver" class="tool" data-text="startOver" disabled></button>
   <label><span data-text="language"></span> <select id="language" autocomplete="off"></select></label>
@@ -327,6 +332,23 @@
   <div><button id="keep" data-text="keep" autofocus></button><button id="replace" data-text="replace"></button></div>
 </dialog>
 
+<dialog id="printing" aria-labelledby="printTitle">
+  <h2 id="printTitle" data-text="printTitle"></h2>
+  <section>
+    <h3 data-text="template"></h3>
+    <label><span data-text="paper"></span> <select id="templatePaper" autocomplete="off"></select></label>
+    <p id="missing" role="status"></p>
+    <button id="printTemplate" data-text="printTemplate"></button>
+  </section>
+  <section>
+    <h3 data-text="recipesTitle"></h3>
+    <label><span data-text="paper"></span> <select id="recipePaper" autocomplete="off"></select></label>
+    <label><input id="swatches" type="checkbox" checked> <span data-text="swatches"></span></label>
+    <button id="printRecipes" data-text="printRecipes"></button>
+  </section>
+  <div><button id="closePrinting" data-text="close"></button></div>
+</dialog>
+
 <div id="sheet" aria-hidden="true">
   <div id="templatePage"><img id="template" alt=""></div>
   <div id="recipes">
@@ -375,13 +397,7 @@ const TEXTS = {
     ru: "Доступно, когда закрашено всё, кроме серых участков",
     es: "Disponible cuando esté pintado todo menos las zonas grises",
   },
-  print: { en: "Print instructions", ru: "Распечатать схему", es: "Imprimir instrucciones" },
-  printHint: {
-    en: "Prints the template and the paint recipes, one page each",
-    ru: "Печатает две страницы: схему с номерами и рецепты красок",
-    es: "Imprime la plantilla en una página y las recetas de los colores en otra",
-  },
-  swatches: { en: "with colour swatches", ru: "с образцами цветов", es: "con muestras de color" },
+  print: { en: "Print...", ru: "Печать...", es: "Imprimir..." },
   // tools beside the picture
   tools: { en: "Painting tools", ru: "Инструменты", es: "Herramientas" },
   preview: { en: "Preview", ru: "Просмотр", es: "Vista previa" },
@@ -554,11 +570,20 @@ const TEXTS = {
     ru: "Браузер не смог создать изображение.",
     es: "El navegador no pudo crear la imagen.",
   },
-  tooSmall: {
-    en: ["{count} region is too small for a readable number on one page. Hover over a region here to see its number.", "{count} regions are too small for a readable number on one page. Hover over a region here to see its number."],
-    ru: ["{count} участок слишком мал для номера на распечатке. Чтобы узнать номер, наведите здесь указатель на участок.", "{count} участка слишком малы для номера на распечатке. Чтобы узнать номер, наведите здесь указатель на участок.", "{count} участков слишком малы для номера на распечатке. Чтобы узнать номер, наведите здесь указатель на участок."],
-    es: ["{count} zona es demasiado pequeña para llevar un número impreso. Pasa el cursor por una zona para verlo.", "{count} zonas son demasiado pequeñas para llevar un número impreso. Pasa el cursor por una zona para verlo."],
+  // print window
+  printTitle: { en: "Print", ru: "Печать", es: "Imprimir" },
+  template: { en: "Template", ru: "Схема с номерами", es: "Plantilla" },
+  paper: { en: "Paper", ru: "Бумага", es: "Papel" },
+  missing: {
+    en: "Regions too small for a number on this paper: {count} of {total}.",
+    ru: "Участков, слишком мелких для номера на этой бумаге: {count} из {total}.",
+    es: "Zonas demasiado pequeñas para un número en este papel: {count} de {total}.",
   },
+  allNumbers: { en: "Every number fits on this paper.", ru: "На этой бумаге помещаются все номера.", es: "En este papel caben todos los números." },
+  printTemplate: { en: "Print template", ru: "Распечатать схему", es: "Imprimir plantilla" },
+  swatches: { en: "with colour swatches", ru: "с образцами цветов", es: "con muestras de color" },
+  printRecipes: { en: "Print recipes", ru: "Распечатать рецепты", es: "Imprimir recetas" },
+  close: { en: "Close", ru: "Закрыть", es: "Cerrar" },
   // printed sheet
   recipesTitle: { en: "Paint recipes", ru: "Рецепты красок", es: "Recetas de los colores" },
   recipesNote: {
@@ -642,6 +667,7 @@ function showTexts() {
   showHover();
   showCatalogMessage();
   showQuestion();
+  showMissing();
   if (catalog) { offerChoices(); renderCatalog(); }
   $("fileName").textContent = kit ? kit.heading() : t("welcome");
   if (kit) refresh();
@@ -1197,16 +1223,16 @@ function redraw() {
   requestAnimationFrame(() => { drawPending = false; draw(); });
 }
 
-// Writes a number in the circle of free room around a spot. The sizes are in pixels. Returns false if the
-// number would be smaller than `least`, which is too small to read.
+// The size of a number that fills the circle of free room around a spot. Half a digit is 0.28 em wide and 0.36 em high.
+const numberSize = (number, spot, scale) => 0.92 * spot.room * scale / Math.hypot(0.28 * String(number).length, 0.36);
+
+// Writes a number at its spot, unless it would be smaller than `least`, which is too small to read. In pixels.
 function drawNumber(c, number, spot, scale, least, most) {
-  // half a digit is 0.28 em wide and 0.36 em high
-  const pixels = Math.min(0.92 * spot.room * scale / Math.hypot(0.28 * String(number).length, 0.36), most);
-  if (pixels < least) return false;
+  const pixels = Math.min(numberSize(number, spot, scale), most);
+  if (pixels < least) return;
   const size = Math.floor(pixels * 2) / 2 / scale;
   c.font = `${size}px Arial, sans-serif`;
   c.fillText(number, spot.x, spot.y + 0.36 * size);
-  return true;
 }
 
 function draw() {
@@ -1401,8 +1427,27 @@ function startBlink(region) {
 
 // ---------------------------------------------------------------- saving
 
-// The largest picture that Chrome and Edge can make (measured in version 159).
+// The largest picture that Chrome and Edge can make (measured in version 159). Other browsers stop earlier: they give
+// no context, or one that draws nothing.
 const MAX_PIXELS = 16384 * 16384, MAX_SIDE = 65535;
+
+// An empty picture of this size, or the largest of the same shape that this browser can make.
+function newPicture(width, height) {
+  let scale = Math.min(1, Math.sqrt(MAX_PIXELS / (width * height)), MAX_SIDE / width, MAX_SIDE / height);
+  for (;; scale *= 0.8) {
+    const picture = document.createElement("canvas");
+    picture.width = Math.floor(width * scale);
+    picture.height = Math.floor(height * scale);
+    const c = picture.getContext("2d");
+    if (picture.width < 100) return { picture, c };
+    try {
+      c.fillRect(0, 0, 1, 1);
+      if (!c.getImageData(0, 0, 1, 1).data[3]) continue;
+      c.clearRect(0, 0, 1, 1);
+      return { picture, c };
+    } catch { }
+  }
+}
 
 // Draws the regions in their colours alone, without lines and numbers. Regions that meet cover the pixels of
 // their border only partly, so each region first gets an edge in its own colour, 3 pixels wide. Without it
@@ -1417,13 +1462,9 @@ function drawColours(c, regions, dots) {
 
 // The painting as a picture, `scale` pixels per unit or as many as fit. The saved one has the size of the kit.
 function paintedPicture(scale = 1) {
-  const picture = document.createElement("canvas");
-  scale = Math.min(scale, Math.sqrt(MAX_PIXELS / (kit.width * kit.height)), MAX_SIDE / kit.width, MAX_SIDE / kit.height);
-  picture.width = Math.floor(kit.width * scale);
-  picture.height = Math.floor(kit.height * scale);
-  const c = picture.getContext("2d");
+  const { picture, c } = newPicture(kit.width * scale, kit.height * scale);
   c.scale(picture.width / kit.width, picture.height / kit.height);
-  drawColours(c, kit.regions, scale);
+  drawColours(c, kit.regions, picture.width / kit.width);
   return picture;
 }
 
@@ -1443,16 +1484,35 @@ function savePicture() {
 
 // ---------------------------------------------------------------- printing
 
-// Both pages fit A4 and Letter paper with margins of 10 mm.
-const PAGE_LONG = 255, PAGE_SHORT = 186, DOTS_PER_MM = 400 / 25.4;
+const PAPERS = { A4: [210, 297], Letter: [215.9, 279.4], A3: [297, 420], Tabloid: [279.4, 431.8] };      // millimetres
+const MARGIN = 10, SPARE = 4;      // the content stays a little smaller than the page, or it would take a second one
+const POINT = 25.4 / 72, LEAST_NUMBER = 3.5;      // the smallest number on paper, in points
+const contentOf = paper => PAPERS[paper].map(side => side - 2 * MARGIN - SPARE);
+const usualPaper = locale => /-(US|CA)$/i.test(locale) ? "Letter" : "A4";
+const PAPER_LISTS = { templatePaper: "template-paper", recipePaper: "recipe-paper" };      // and where the choice is stored
 
-function drawTemplate() {      // unpainted, whatever has been painted on the screen
-  const wide = kit.width > kit.height;
-  const mm = Math.min((wide ? PAGE_LONG : PAGE_SHORT) / kit.width, (wide ? PAGE_SHORT : PAGE_LONG) / kit.height);
-  const scale = mm * DOTS_PER_MM, point = 400 / 72;
-  const picture = document.createElement("canvas"), c = picture.getContext("2d");
-  picture.width = Math.round(kit.width * scale);
-  picture.height = Math.round(kit.height * scale);
+const isWide = () => kit.width > kit.height;
+function templateScale(paper) {      // millimetres per unit
+  const [short, long] = contentOf(paper);
+  return Math.min((isWide() ? long : short) / kit.width, (isWide() ? short : long) / kit.height);
+}
+
+function showMissing() {
+  if (!kit) return;
+  const scale = templateScale($("templatePaper").value) / POINT, numbered = kit.regions.filter(r => r.spot);
+  const count = numbered.filter(r => numberSize(r.paint.number, r.spot, scale) < LEAST_NUMBER).length;
+  $("missing").textContent = count ? t("missing", { count, total: numbered.length }) : t("allNumbers");
+}
+
+function openPrinting() {
+  showMissing();
+  $("printing").showModal();
+}
+
+function drawTemplate(paper) {      // unpainted, whatever has been painted on the screen
+  const mm = templateScale(paper), dots = 400 / 25.4;
+  const { picture, c } = newPicture(kit.width * mm * dots, kit.height * mm * dots);
+  const scale = picture.width / kit.width, point = scale / mm * POINT;
   c.fillStyle = "#fff";
   c.fillRect(0, 0, picture.width, picture.height);
   c.scale(scale, scale);
@@ -1463,15 +1523,14 @@ function drawTemplate() {      // unpainted, whatever has been painted on the sc
   for (const line of kit.lines) c.stroke(line.path);
   c.fillStyle = "#222";
   c.textAlign = "center";
-  let missing = 0;
-  for (const r of kit.regions) if (r.spot && !drawNumber(c, r.paint.number, r.spot, scale, 3.5 * point, 9 * point)) missing++;
-  return { picture, wide, width: kit.width * mm, missing };
+  for (const r of kit.regions) if (r.spot) drawNumber(c, r.paint.number, r.spot, scale, LEAST_NUMBER * point, 9 * point);
+  return { picture, width: kit.width * mm };
 }
 
 const recipeOf = paint => paint.recipe.length === 1 ? t("unmixed", { pigment: paint.recipe[0].pigment })
   : paint.recipe.map(({ pigment, parts }) => `${parts}\u00a0${pigment}`).join(" + ");
 
-function writeRecipes(swatches) {
+function writeRecipes(paper, swatches) {
   const onlyGrey = p => kit.regions.every(r => r.paint !== p || r.kind === "grey");
   $("recipeList").replaceChildren(...kit.paints.map(p => {
     const item = document.createElement("li"), number = document.createElement("b"), text = document.createElement("span");
@@ -1488,29 +1547,35 @@ function writeRecipes(swatches) {
     return item;
   }));
   // The largest type that keeps the recipes on one page. A very long list runs on to more pages.
-  const recipes = $("recipes"), limit = PAGE_LONG * 96 / 25.4;
-  for (let size = 12; size >= 6; size -= 0.25) {
+  const recipes = $("recipes"), [width, height] = contentOf(paper), limit = height * 96 / 25.4;
+  recipes.style.width = `${width + SPARE}mm`;
+  for (let size = 12 * width / contentOf("A4")[0]; size >= 6; size -= 0.25) {
     recipes.style.fontSize = `${size}pt`;
     if (recipes.offsetHeight <= limit) break;
   }
 }
 
-async function preparePrint() {
-  const { picture, wide, width, missing } = drawTemplate(), image = $("template");
+async function prepareTemplate(paper) {
+  const { picture, width } = drawTemplate(paper), image = $("template");
   const blob = await new Promise(done => picture.toBlob(done, "image/png"));
   URL.revokeObjectURL(image.src);
   image.src = URL.createObjectURL(blob);
   image.style.width = `${width}mm`;
   await image.decode();
-  $("templatePage").className = wide ? "wide" : "";
-  writeRecipes($("swatches").checked);
-  if (missing) say("tooSmall", { count: missing }); else say();
 }
 
-async function printInstructions() {
-  await preparePrint();
-  document.body.classList.add("printing");
-  window.print();
+async function printPage(template) {
+  const paper = $(template ? "templatePaper" : "recipePaper").value, [short, long] = PAPERS[paper];
+  const buttons = [$("printTemplate"), $("printRecipes")];
+  for (const button of buttons) button.disabled = true;      // drawing a large template takes a moment
+  try {
+    $("templatePage").hidden = !template;
+    $("recipes").hidden = template;
+    if (template) await prepareTemplate(paper); else writeRecipes(paper, $("swatches").checked);
+    $("pageStyle").textContent = `@page { size: ${template && isWide() ? `${long}mm ${short}mm` : `${short}mm ${long}mm`}; margin: ${MARGIN}mm; }`;
+    document.body.classList.add("printing");
+    window.print();
+  } finally { for (const button of buttons) button.disabled = false; }
 }
 window.addEventListener("afterprint", () => document.body.classList.remove("printing"));
 
@@ -1590,12 +1655,12 @@ $("menu").addEventListener("click", event => { if (event.target.closest("button"
 $("closeCatalog").onclick = closeCatalog;
 window.addEventListener("keydown", event => {      // the key Z stands at the same place in Russian, with another letter
   const z = event.key.toLowerCase() === "z" || event.code === "KeyZ" && !/^[a-z]$/i.test(event.key);
-  if (!z || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || !$("catalog").hidden || $("ask").open) return;
+  if (!z || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || !$("catalog").hidden || $("ask").open || $("printing").open) return;
   event.preventDefault();
   undo();
 });
 window.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || $("ask").open || menuOpen()) return;
+  if (event.key !== "Escape" || $("ask").open || $("printing").open || menuOpen()) return;
   if (event.target === $("findText") && filters.text) {      // the first Escape only clears the search
     event.preventDefault();
     filters.text = "";
@@ -1620,7 +1685,16 @@ window.addEventListener("dragover", event => event.preventDefault());
 window.addEventListener("drop", event => { event.preventDefault(); openFile(event.dataTransfer.files[0]); });
 
 $("save").onclick = savePicture;
-$("print").onclick = printInstructions;
+$("print").onclick = openPrinting;
+$("printTemplate").onclick = () => printPage(true);
+$("printRecipes").onclick = () => printPage(false);
+$("closePrinting").onclick = () => $("printing").close();
+for (const [id, name] of Object.entries(PAPER_LISTS)) {
+  $(id).append(...Object.keys(PAPERS).map(paper => new Option(paper, paper)));
+  const paper = remembered(name);
+  $(id).value = Object.hasOwn(PAPERS, paper) ? paper : usualPaper(navigator.language);
+  $(id).addEventListener("input", () => { remember(name, $(id).value); showMissing(); });
+}
 $("zoomIn").onclick = () => zoom(1.5);
 $("zoomOut").onclick = () => zoom(1 / 1.5);
 $("fit").onclick = fit;
@@ -1661,6 +1735,11 @@ canvas.addEventListener("pointerdown", event => {
   if (!kit || event.button !== 0 || menuOpen()) return;      // a press beside the menu only closes it
   canvas.setPointerCapture(event.pointerId);
   const { offsetX: x, offsetY: y } = event;
+  if (event.isPrimary) {      // the first finger down; whatever is left of an earlier press has lost its end
+    fingers.clear();
+    if (press) spend();
+    press = null;
+  }
   fingers.set(event.pointerId, { x, y });
   if (press) return spend();
   press = { x, y, spent: false };
