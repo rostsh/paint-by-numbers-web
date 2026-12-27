@@ -159,7 +159,7 @@
     .swatch { height: 48px; }
     .swatch b { font-size: 17px; }
   }
-  @media (max-width: 600px), (max-height: 480px) {
+  @media (max-width: 600px) and (max-aspect-ratio: 1/1), (max-height: 480px) {
     #tools button { width: 48px; height: 44px; }
     #tools span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
@@ -1032,6 +1032,7 @@ function catchUp() {
   if (!progress || progress.check !== kit.check || progress.done === doneBits()) return;
   setDone(progress.done);
   steps = [];
+  if (["finished", "finishedButGrey", "startedOver"].includes(message?.key)) say();      // no longer true
   refresh();
 }
 window.addEventListener("storage", event => { if (kit && event.key === entryOf(kit.id)) catchUp(); });
@@ -1072,6 +1073,7 @@ async function openerOf(id) {      // the way to open a painting again, if there
   }
   let wanted;
   do { wanted = language; await loadCatalog(); } while (wanted !== language);      // the reader may change it meanwhile
+  if (!catalog) await loadCatalog();      // a phone that wakes up may be without a connection for a moment
   const picture = catalog?.find(p => p.id === id);
   return picture ? () => pick(picture) : null;
 }
@@ -1173,7 +1175,7 @@ async function loadCatalog() {
     if (catalog) return say("namesFailed", { reason });
     catalogMessage(() => {
       const again = make("button", "", t("tryAgain"));
-      again.onclick = openCatalog;
+      again.onclick = event => kit ? openCatalog(event) : start();      // the last painting is still to come
       return [`${t("catalogFailed", { reason })} `, again];
     });
     return;
@@ -1258,15 +1260,21 @@ function renderCatalog() {
     button.parentElement.setAttribute("aria-sort", button.dataset.by !== order.by ? "none" : order.down ? "descending" : "ascending");
 }
 
+let outdated = false;      // the view out of sight stands at a place in an earlier list, and cannot be scrolled there
+
 function showChoice() {      // after another filter or order
   renderCatalog();
-  $("gallery").scrollTop = $("table").scrollTop = 0;
+  $(layout).scrollTop = 0;
+  outdated = true;
 }
 
 function showAs(name) {
+  if (name === layout) return;
   layout = name;
   remember("catalog-view", name);
   renderCatalog();
+  if (outdated) $(layout).scrollTop = 0;
+  outdated = false;
 }
 
 function thumbnail(picture) {
@@ -1545,7 +1553,6 @@ function pickColour(region) {
   if (!region) return;
   if (!region.paint) return say("greyRegion");
   select(region.paint);
-  showSwatch();
 }
 
 function fill(paints) {
@@ -1767,13 +1774,19 @@ function sayColour() {
   say("chosen", { number: paint.number, recipe: () => recipeOf(paint) });
 }
 
-function showSwatch() { selected.button.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+// Scrolls the palette alone. scrollIntoView would also move a page that is enlarged by two fingers.
+function showSwatch() {
+  const palette = $("palette"), box = palette.getBoundingClientRect(), swatch = selected.button.getBoundingClientRect(), gap = 8;
+  const by = (from, to, low, room) => Math.min(0, from - gap - low) || Math.max(0, to + gap - low - room);
+  palette.scrollBy(by(swatch.left, swatch.right, box.left, palette.clientWidth), by(swatch.top, swatch.bottom, box.top, palette.clientHeight));
+}
 new ResizeObserver(() => { if (selected) showSwatch(); }).observe($("palette"));
 
 function select(paint) {
   selected = paint;
   if (COMPACT.matches) sayColour(); else say();
   refresh();
+  showSwatch();
   keepPlace();
 }
 

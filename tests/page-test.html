@@ -851,7 +851,7 @@ test("the palette keeps its columns", async w => {
 
 // ---------------------------------------------------------------- the layout
 
-const SIZES = { phone: [390, 664], "small phone": [360, 600], "phone sideways": [844, 340], tablet: [820, 1080], "half a laptop": [683, 700], laptop: [1366, 650] };
+const SIZES = { phone: [390, 664], "small phone": [360, 600], "phone sideways": [844, 340], tablet: [820, 1080], "half a laptop": [683, 700], "small window": [560, 540], laptop: [1366, 650] };
 function size(w, width, height) {
   w.frameElement.width = width;
   w.frameElement.height = height;
@@ -906,7 +906,7 @@ test("the picture keeps its place in a much enlarged page", async w => {      //
 
 test("the tools have words wherever there is room, and a hint everywhere", async w => {
   await openText(w, manyPaints(), "one.json");
-  for (const [name, words] of [["phone", false], ["phone sideways", false], ["half a laptop", true], ["tablet", true], ["laptop", true]]) for (const code of ["en", "ru", "es"]) {
+  for (const [name, words] of [["phone", false], ["phone sideways", false], ["half a laptop", true], ["small window", true], ["tablet", true], ["laptop", true]]) for (const code of ["en", "ru", "es"]) {
     size(w, ...SIZES[name]);
     choose(w, code);
     for (const id of TOOLS) equal([name, code, id, by(w, id).querySelector("span").offsetWidth > 1, by(w, id).title.length > 1], [name, code, id, words, true]);
@@ -950,6 +950,24 @@ test("the palette shows the chosen colour", async w => {
   by(next, "chooseMenu").click();
   await picked(next, "sunrise");
   equal(by(next, "palette").scrollLeft, 0);
+});
+
+test("a tap on a colour at the edge brings it into view, and moves only the palette", async w => {
+  await openText(w, manyPaints(), "one.json");
+  for (const name of ["phone", "phone sideways", "laptop"]) {
+    size(w, ...SIZES[name]);
+    w.eval("for (const p of kit.paints) p.button.scrollIntoView = () => { throw new Error('moves an enlarged page too') }");
+    const palette = by(w, "palette");
+    palette.scrollTo(0, 0);
+    const cut = [...w.document.querySelectorAll(".swatch")].find(one => {
+      const swatch = one.getBoundingClientRect(), box = rect(w, "#palette");
+      return swatch.right > box.right + 5 || swatch.bottom > box.bottom + 5;
+    });
+    cut.click();
+    const swatch = cut.getBoundingClientRect(), box = rect(w, "#palette");
+    equal([name, swatch.left >= box.left, swatch.right <= box.left + palette.clientWidth, swatch.top >= box.top, swatch.bottom <= box.top + palette.clientHeight],
+      [name, true, true, true, true]);
+  }
 });
 
 test("the words on a colour can be read", async w => {
@@ -1205,6 +1223,18 @@ test("a window that hears of a change stores nothing itself", async w => {
   equal([writes.filter(([name]) => name === key), painted(w)], [[], [false, true]]);
 });
 
+test("a window does not call a picture finished that another window has started over", async w => {
+  await picked(w, "rye-24");
+  const other = await freshPage({ beside: true });
+  await until(() => other.eval("kit"));
+  by(w, "fillPicture").click();
+  equal(text(w, "status").startsWith("The whole picture is painted."), true);
+  await until(() => painted(other)[1]);
+  by(other, "startOver").click();
+  await until(() => !painted(w)[1]);
+  equal(text(w, "status"), "");
+});
+
 test("another window leaves the place and the colour alone", async w => {
   await picked(w, "rye-24");
   const other = await freshPage({ beside: true });
@@ -1246,6 +1276,20 @@ test("no other painting takes the place of one that cannot be loaded now", async
     equal([missing, next.eval("kit"), sessionStorage.getItem("last-painting")], [missing, null, "rye-24"]);
   }
   equal((await reopened()).eval("kit.id"), "rye-24");
+});
+
+test("the last painting comes back after a short break of the connection", async w => {
+  await picked(w, "rye-24");
+  for (const breaks of [1, 3]) {      // more than the page tries by itself: the reader tries again
+    let left = breaks;
+    const next = await freshPage({ missing: { includes: address => address === namesAddress("en") && left-- > 0 } });
+    if (breaks > 1) {
+      await until(() => by(next, "catalogMessage").querySelector("button"));
+      by(next, "catalogMessage").querySelector("button").click();
+    }
+    await until(() => next.eval("kit?.id") === "rye-24");
+    equal([breaks, shown(by(next, "catalog"))], [breaks, false]);
+  }
 });
 
 test("a file opened during the start is not dropped", async w => {
@@ -1851,6 +1895,15 @@ test("a new choice shows the catalog from its beginning", async w => {
     act();
     equal([view, name, by(w, id).scrollTop], [view, name, 0]);
   }
+  by(w, "viewGallery").click();
+  by(w, "gallery").scrollTop = 300;
+  by(w, "viewTable").click();
+  by(w, "viewGallery").click();
+  equal(by(w, "gallery").scrollTop, 300);      // only a look at the other view
+  by(w, "viewTable").click();
+  w.document.querySelector("#table [data-by=artist]").click();
+  by(w, "viewGallery").click();
+  equal(by(w, "gallery").scrollTop, 0);
 });
 
 test("only a reader who asks for the catalog is taken to it", async w => {
