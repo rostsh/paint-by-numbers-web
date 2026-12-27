@@ -44,6 +44,7 @@
     user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   }
   canvas.dragging { cursor: grabbing; }
+  .enlarged canvas { touch-action: auto; }      /* the way back to the usual size */
 
   /* The tools stand between the picture and the palette in every layout. */
   #tools {
@@ -66,12 +67,13 @@
   .swatch b { display: block; font-size: 19px; }
   .swatch small { font-size: 11px; white-space: nowrap; }
   .swatch[aria-pressed="true"] { outline: 3px solid #111; outline-offset: 2px; }
+  .swatch[aria-pressed="true"]:focus-visible { outline-color: #1a73e8; }
   button[aria-pressed="true"].toggle, #tools button[aria-pressed="true"] {
     background: var(--pressed); border-color: var(--pressed); color: #fff;
   }
 
   #menu {
-    inset: calc(50px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) auto auto; margin: 0; width: 280px;
+    position: fixed; z-index: 2; inset: calc(50px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) auto auto; width: 280px;
     max-width: calc(100vw - 16px); max-height: calc(100vh - 60px); max-height: calc(100dvh - 60px); overflow-y: auto; padding: 6px;
     color: inherit; background: var(--control); border: 1px solid #888; border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
   }
@@ -158,12 +160,24 @@
     #tools span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .swatch { height: 48px; }
     .swatch b { font-size: 17px; }
+    /* The box of a long message grows upwards, over the edge of the picture, so that the picture stays where it is. */
+    #status {
+      display: flex; align-items: center; align-self: flex-end; z-index: 1; min-height: 100%; margin-left: -12px; padding: 2px 8px 2px 12px;
+      font-size: 13px; line-height: 1.3; white-space: normal; background: var(--page); box-shadow: 0 -1px var(--line);
+    }
   }
   @media (max-height: 480px) {
     body { grid-template-columns: minmax(0, 1fr) auto 216px; }
     footer { height: 28px; }
+    #progress { display: none; }
+    #shortProgress { display: inline; }
     #tools { display: grid; grid-template-columns: 48px 48px; align-content: start; width: auto; padding: 4px; }
     #palette { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px; }
+  }
+  @media (max-height: 480px) and (max-width: 560px) {      /* no phone, but a page that is much enlarged */
+    body { grid-template-columns: minmax(0, 1fr) auto 80px; }
+    #tools { grid-template-columns: 48px; }
+    #palette { grid-template-columns: minmax(0, 1fr); }
   }
   /* Taller than wide: everything stands one below the other. */
   @media (max-aspect-ratio: 1/1) {
@@ -171,7 +185,6 @@
     body.choosing { grid: "header" auto "surface" minmax(0, 1fr) "tools" auto "aside" auto "footer" auto / minmax(0, 1fr); }
     #catalog { grid-row: 2 / 5; }
     footer { height: 44px; }
-    #status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.3; white-space: normal; }
     #tools { display: flex; flex-direction: row; justify-content: space-around; width: auto; padding: 4px; border-left: 0; border-top: 1px solid var(--line); }
     #zoomIn { order: 1; }
     #tools button:not(#undo, #zoomIn, #zoomOut) { order: 2; }
@@ -184,6 +197,7 @@
     #shortProgress { display: inline; }
     #palette { grid: repeat(2, 48px) / auto-flow 56px; max-height: none; overflow: auto hidden; }
   }
+  @media (max-width: 343px) and (max-aspect-ratio: 1/1) { #tools { gap: 0; } #tools button { width: 44px; } }
   @media (max-width: 600px), (max-height: 480px) {
     #filters { padding: 8px 12px; }
     #findText { flex: 1 1 130px; min-width: 0; }
@@ -194,15 +208,19 @@
     #gallery { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px; padding: 4px 12px 16px; --mat: 124px; }
     #table { padding: 0 12px 16px; }
   }
-  @media (max-height: 480px) { #gallery { --mat: 84px; } .card .mat { margin-bottom: 5px; } }
+  @media (max-height: 480px) {
+    #gallery { --mat: 84px; }
+    .card .mat { margin-bottom: 5px; }
+    .open #choices { order: 1; grid-template-columns: repeat(4, 1fr); }
+  }
   /* The table becomes a list: the small picture, and beside it the name above the facts. */
   @media (max-width: 600px) {
     #table thead { display: none; }
     #table :is(table, tbody) { display: block; }
     #table tr { display: block; min-height: 82px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow: hidden; }
     #table td { display: inline-block; padding: 0 12px 0 0; border: 0; }
-    #table td:first-child { float: left; width: 116px; }
-    #table td:nth-child(2) { display: block; }
+    #table td:first-child { float: left; width: 116px; min-height: 66px; }      /* also before its picture has come */
+    #table td:nth-child(2) { display: flow-root; }
     #table td[data-words] { font-size: 0; }
     #table td[data-words]::after { content: attr(data-words); font-size: 14px; }
   }
@@ -222,7 +240,7 @@
   #template { display: block; max-width: 100%; margin: 0 auto; }
   #recipes h1 { font-size: 1.5em; margin: 0; }
   #recipes p { margin: .3em 0 .8em; }
-  #recipes ul { list-style: none; margin: 0; padding: 0; columns: 21em; column-gap: 2em; }
+  #recipes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0 2em; }      /* Safari prints no `columns` */
   #recipes li {
     display: flex; align-items: center; gap: .7em; min-height: 2.5em; padding: .3em 0;
     break-inside: avoid; border-bottom: .2mm solid #bbb;
@@ -233,6 +251,7 @@
     body.printing { display: block; height: auto; padding: 0; background: #fff; }
     body.printing > :not(#sheet) { display: none; }
     body.printing #sheet { position: static; visibility: visible; }
+    body:not(.printing) canvas { object-fit: contain; }      /* printed from the browser's own menu */
   }
 </style>
 <style id="pageStyle"></style>      <!-- the paper of the next print -->
@@ -244,10 +263,10 @@
   <button id="choose" class="tool" data-text="choose"></button>
   <span id="fileName"></span>
   <button id="closeCatalog" data-text="back" hidden></button>
-  <button id="menuButton" popovertarget="menu" data-text="menu"></button>
+  <button id="menuButton" aria-expanded="false" aria-controls="menu" data-text="menu"></button>
 </header>
 
-<div id="menu" popover data-label="menu">
+<div id="menu" role="group" data-label="menu" hidden>
   <button id="chooseMenu" class="tool" data-text="choose"></button>
   <button id="open" data-text="open"></button>
   <button id="save" class="tool" data-text="save" disabled></button>
@@ -609,6 +628,9 @@ const TEXTS = {
 // Storage can be blocked or full. The page then works without remembering. `remember` returns whether it worked.
 function remembered(name) { try { return localStorage.getItem(name); } catch { return null; } }
 function remember(name, value) { try { localStorage.setItem(name, value); return true; } catch { return false; } }
+// The same for this window alone. It survives a reload.
+function rememberedHere(name) { try { return sessionStorage.getItem(name); } catch { return null; } }
+function rememberHere(name, value) { try { sessionStorage.setItem(name, value); } catch { } }
 
 // The language chosen earlier, otherwise the first of the browser's languages that the page has.
 function firstLanguage(saved, wanted) {
@@ -749,11 +771,12 @@ function roomAt(x, y, outline, area) {
 }
 
 // The point with the most room around it. Squares that cannot beat the best point so far are dropped,
-// the others are split in four, until none is left or the best point has enough room.
-function roomiestSpot(outline, area, enough = Infinity) {
+// the others are split in four, until none is left or the best point has enough room. A point with `least` room or
+// less does not count. The search rests at each `yield`, because it can take tenths of a second.
+function* searchSpot(outline, area, enough = Infinity, least = 0) {
   const width = area.right - area.left, height = area.bottom - area.top;
   if (!(width > 0 && height > 0)) return null;
-  let best = { x: 0, y: 0, room: 0 }, squares = [];
+  let best = { room: least }, squares = [];
   const add = (x, y, half) => {
     const room = roomAt(x, y, outline, area);
     if (room > best.room) best = { x, y, room };
@@ -761,14 +784,18 @@ function roomiestSpot(outline, area, enough = Infinity) {
   };
   const half = Math.min(width, height) / 2;
   for (let x = area.left + half; x - half < area.right; x += 2 * half)
-    for (let y = area.top + half; y - half < area.bottom; y += 2 * half) add(x, y, half);
+    for (let y = area.top + half; y - half < area.bottom; y += 2 * half) { add(x, y, half); yield; }
   while (squares.length && best.room < enough) {
     const rest = squares.filter(s => s.most > best.room + Math.max(0.25, best.room * 0.08));
     squares = [];
     for (const { x, y, half: h } of rest)
-      for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(x + i * h / 2, y + j * h / 2, h / 2);
+      for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { add(x + i * h / 2, y + j * h / 2, h / 2); yield; }
   }
-  return best.room > 0 ? best : null;
+  return "x" in best ? best : null;
+}
+function roomiestSpot(outline, area) {      // the same without a rest
+  const search = searchSpot(outline, area);
+  for (;;) { const { done, value } = search.next(); if (done) return value; }
 }
 
 const boxArea = ([x, y, w, h]) => ({ left: x - 0.5, top: y - 0.5, right: x + w + 0.5, bottom: y + h + 0.5 });
@@ -895,9 +922,11 @@ function showKit(loaded, about) {
   showHover();
   buildPalette();      // before the view is set, because the palette takes room from the picture
   const before = progressOf(kit.id), same = before?.check === kit.check;
-  if (!same || !restore(before)) fit();
+  if (same) setDone(before.done);
+  if (!same || !restorePlace()) fit();
   refresh();
-  remember(LAST, kit.id);
+  keep();
+  keepPlace();
   if (!kept) say("notKept");
   else if (before && !same) say("kitChanged");
   else if (selected && COMPACT.matches) sayColour();
@@ -906,10 +935,12 @@ function showKit(loaded, about) {
 
 // ---------------------------------------------------------------- saved progress
 
-// Each picture has an entry in localStorage: { check, done, count, total, paint, view }. `check` is the checksum of
-// its kit, `done` has one bit for each region, and `view` is [scale, x, y] with the point in the middle of the
-// window, or null while the picture is fitted. localStorage writes at once, so closing the page loses nothing.
-const LAST = "last-painting", OWN = "own:", entryOf = id => `painting:${id}`;
+// Each picture has two entries in localStorage, which writes at once, so closing the page loses nothing.
+// The painting is { check, done, count, total }: the checksum of the kit, and one bit for each region.
+// The place is { paint, view }: the chosen colour, and [scale, x, y] with the point in the middle of the window, or
+// null while the picture is fitted. It has an entry of its own, so that a window whose painting is out of date
+// cannot store that along with it.
+const LAST = "last-painting", OWN = "own:", entryOf = id => `painting:${id}`, placeEntryOf = id => `place:${id}`;
 let kept = true;      // whether the browser stores the painting
 
 function checksum(text) {      // 53 bits, good enough to tell kits apart
@@ -924,11 +955,11 @@ function checksum(text) {      // 53 bits, good enough to tell kits apart
   return (2 ** 32 * (b & 0x1fffff) + (a >>> 0)).toString(36);
 }
 
+function entry(name) { try { return JSON.parse(remembered(name)); } catch { return null; } }      // null if damaged
+
 function progressOf(id) {
-  try {
-    const entry = JSON.parse(remembered(entryOf(id)));
-    return typeof entry?.done === "string" ? entry : null;
-  } catch { return null; }      // damaged
+  const progress = entry(entryOf(id));
+  return typeof progress?.done === "string" ? progress : null;
 }
 
 function doneBits() {
@@ -946,20 +977,27 @@ function setDone(done) {      // paints the regions that `doneBits` has noted, a
 }
 
 function keep() {
-  const { scale, x, y } = view;
+  const before = kept;
   kept = remember(entryOf(kit.id), JSON.stringify({
-    check: kit.check, done: doneBits(),
-    count: countRegions("done"), total: countRegions("total"), paint: selected?.number,
-    view: fitted ? null : [scale, (canvas.clientWidth / 2 - x) / scale, (canvas.clientHeight / 2 - y) / scale],
-  }));
+    check: kit.check, done: doneBits(), count: countRegions("done"), total: countRegions("total") }));
+  remember(LAST, kit.id);
+  rememberHere(LAST, kit.id);
+  if (before && !kept) say("notKept");
+}
+
+function keepPlace() {
+  const { scale, x, y } = view;
+  remember(placeEntryOf(kit.id), JSON.stringify({ paint: selected?.number,
+    view: fitted ? null : [scale, (canvas.clientWidth / 2 - x) / scale, (canvas.clientHeight / 2 - y) / scale] }));
 }
 
 // Another window may have painted the same picture. Its painting counts here too, or the next save would undo it.
-// While nothing can be stored, the painting on the screen is the only one.
+// This only reads: a window that was asleep hears of each change in turn, and storing an early one would undo the
+// later ones. While nothing can be stored, the painting on the screen is the only one.
 function catchUp() {
-  const entry = kit && kept && progressOf(kit.id);
-  if (!entry || entry.check !== kit.check || entry.done === doneBits()) return;
-  setDone(entry.done);
+  const progress = kit && kept && progressOf(kit.id);
+  if (!progress || progress.check !== kit.check || progress.done === doneBits()) return;
+  setDone(progress.done);
   steps = [];
   refresh();
 }
@@ -967,8 +1005,8 @@ window.addEventListener("storage", event => { if (kit && event.key === entryOf(k
 document.addEventListener("visibilitychange", () => { if (!document.hidden) catchUp(); });      // a sleeping window hears nothing
 window.addEventListener("pageshow", catchUp);
 
-function restore({ done, paint, view: place }) {      // returns whether it has set the view
-  setDone(done);
+function restorePlace() {      // returns whether it has set the view
+  const { paint, view: place } = entry(placeEntryOf(kit.id)) || {};
   selected = kit.paints.find(p => p.number === paint) || null;
   if (!Array.isArray(place) || !(place[0] > 0)) return false;
   view.scale = place[0];
@@ -993,21 +1031,26 @@ function inStore(mode, act) {
 const keepKit = own => inStore("readwrite", kits => kits.put(own, "last")).catch(console.warn);
 const keptKit = () => inStore("readonly", kits => kits.get("last")).catch(console.warn);
 
-// The page starts with the last painting, or with the catalog if there is none or it cannot be opened.
-async function start() {
-  const last = remembered(LAST), turn = opening;
-  if (last?.startsWith(OWN)) {
+async function openerOf(id) {      // the way to open a painting again, if there is one
+  if (!id) return null;
+  if (id.startsWith(OWN)) {
     const own = await keptKit();
-    if (turn !== opening) return;
-    if (own?.id === last && await openKit(ownKit(own.name, () => own.text))) return;
-  } else if (last) {
-    let wanted;
-    do { wanted = language; await loadCatalog(); } while (wanted !== language);      // the reader may change it meanwhile
-    if (turn !== opening) return;
-    const picture = catalog?.find(p => p.id === last);
-    if (picture && await pick(picture)) return;
+    return own?.id === id ? () => openKit(ownKit(own.name, () => own.text)) : null;
   }
-  if (kit || !$("catalog").hidden) return;      // the reader was faster
+  let wanted;
+  do { wanted = language; await loadCatalog(); } while (wanted !== language);      // the reader may change it meanwhile
+  const picture = catalog?.find(p => p.id === id);
+  return picture ? () => pick(picture) : null;
+}
+
+// The page starts with the last painting of this window, or else of any window. If there is none or it cannot be
+// opened, it starts with the catalog.
+async function start() {
+  for (const id of new Set([rememberedHere(LAST), remembered(LAST)])) {
+    const turn = opening, open = await openerOf(id);
+    if (turn !== opening) return;      // the reader was faster
+    if (open && (await open() || opening !== turn + 1)) return;
+  }
   const failure = message;
   openCatalog();
   if (failure) say(failure.key, failure.values);
@@ -1236,32 +1279,43 @@ const viewArea = (margin = 0) => ({      // the visible part of the picture; the
 });
 const holds = (area, p) => p.x >= area.left && p.x <= area.right && p.y >= area.top && p.y <= area.bottom;
 
-// When the view comes to rest, a region whose number is out of sight gets one in its visible part.
-let spotTimer = 0;
+const LEAST_SEEN = 6;      // the smallest number on the screen, in pixels
+let placeTimer = 0, spotTimer = 0;
 function viewChanged() {
-  clearTimeout(spotTimer);
-  spotTimer = setTimeout(placeViewSpots, 120);
+  clearTimeout(placeTimer);
+  placeTimer = setTimeout(keepPlace, 120);
+  findSpots();
   redraw();
 }
+
+// When the view comes to rest, a region whose number is out of sight gets one in its visible part. In a detailed
+// picture that takes a phone up to a second. So it is done in short slices, and never while a finger is down.
+let spotSearch = null;
+function findSpots() {
+  spotSearch = viewSpots();
+  clearTimeout(spotTimer);
+  spotTimer = setTimeout(placeViewSpots, 120);
+}
 function placeViewSpots() {
+  const end = performance.now() + 8;
+  let done = false;
+  while (!press && !done && performance.now() < end) done = spotSearch.next().done;
+  if (done) redraw(); else spotTimer = setTimeout(placeViewSpots, press ? 120 : 0);
+}
+function* viewSpots() {
   const area = viewArea(4), inner = viewArea(10);
   for (const r of kit.regions) {
     if (r.done || !r.spot || !overlaps(r.box, area) || holds(inner, r.spot)) continue;
-    const box = boxArea(r.box);
-    r.viewSpot = roomiestSpot(r.outline, {
-      left: Math.max(area.left, box.left), right: Math.min(area.right, box.right),
-      top: Math.max(area.top, box.top), bottom: Math.min(area.bottom, box.bottom) }, 30 / view.scale);
+    const box = boxArea(r.box), least = LEAST_SEEN / numberSize(r.paint.number, { room: 1 }, view.scale);
+    const seen = { left: Math.max(area.left, box.left), right: Math.min(area.right, box.right),
+                   top: Math.max(area.top, box.top), bottom: Math.min(area.bottom, box.bottom) };
+    const small = Math.min(seen.right - seen.left, seen.bottom - seen.top) < 2 * least;
+    r.viewSpot = small ? null : yield* searchSpot(r.outline, seen, 30 / view.scale, least);
   }
-  redraw();
-  keep();
 }
 
-let drawPending = false;
-function redraw() {
-  if (drawPending) return;
-  drawPending = true;
-  requestAnimationFrame(() => { drawPending = false; draw(); });
-}
+let frame = 0;      // the drawing that is due, if any
+function redraw() { frame ||= requestAnimationFrame(draw); }
 
 // The size of a number that fills the circle of free room around a spot. Half a digit is 0.28 em wide and 0.36 em high.
 const numberSize = (number, spot, scale) => 0.92 * spot.room * scale / Math.hypot(0.28 * String(number).length, 0.36);
@@ -1276,7 +1330,11 @@ function drawNumber(c, number, spot, scale, least, most) {
 }
 
 function draw() {
+  cancelAnimationFrame(frame);
+  frame = 0;
   const dpr = window.devicePixelRatio || 1, { scale, x, y } = view;
+  const width = Math.round(canvas.clientWidth * dpr), height = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });      // the window or the monitor is another
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!kit) return;
@@ -1343,7 +1401,7 @@ function drawPainting(regions, area) {
   for (const r of regions) {
     if (r.done || !r.spot) continue;
     const spot = holds(inner, r.spot) ? r.spot : r.viewSpot;
-    if (spot) drawNumber(ctx, r.paint.number, spot, scale, 6, 18);
+    if (spot) drawNumber(ctx, r.paint.number, spot, scale, LEAST_SEEN, 18);
   }
 }
 
@@ -1404,11 +1462,15 @@ function change(regions, done) {
     r.paint.done += done ? 1 : -1;
   }
   changes++;
+  if (!done && regions.length) findSpots();      // they need their numbers again
 }
 
-function step(regions, done) {      // a change that undo can take back
+function step(regions, done, key, values) {      // a change that undo can take back, and what the page says about it
   change(regions, done);
   steps.push({ regions, done });
+  say(key, values);
+  refresh();
+  keep();
 }
 
 function undo() {
@@ -1417,13 +1479,10 @@ function undo() {
   change(last.regions, !last.done);
   say("undone");
   refresh();
+  keep();
 }
 
-function startOver() {
-  step(kit.regions.filter(r => r.done), false);
-  say("startedOver");
-  refresh();
-}
+function startOver() { step(kit.regions.filter(r => r.done), false, "startedOver"); }
 
 function paint(region) {
   if (!region) return;
@@ -1434,9 +1493,7 @@ function paint(region) {
     return startBlink(region);
   }
   if (region.done) return;
-  step([region], true);
-  say("painted", { number: selected.number });
-  refresh();
+  step([region], true, "painted", { number: selected.number });
 }
 
 function pickColour(region) {
@@ -1448,9 +1505,7 @@ function pickColour(region) {
 
 function fill(paints) {
   const regions = kit.regions.filter(r => !r.done && paints.includes(r.paint));
-  step(regions, true);
-  say("filled", { count: regions.length });
-  refresh();
+  step(regions, true, "filled", { count: regions.length });
 }
 
 function startBlink(region) {
@@ -1525,7 +1580,7 @@ function savePicture() {
 // ---------------------------------------------------------------- printing
 
 const PAPERS = { A4: [210, 297], Letter: [215.9, 279.4], A3: [297, 420], Tabloid: [279.4, 431.8] };      // millimetres
-const MARGIN = 10, SPARE = 4;      // the content stays a little smaller than the page, or it would take a second one
+const MARGIN = 10, SPARE = 5;      // the content stays a little smaller than the page, or it would take a second one
 const POINT = 25.4 / 72, LEAST_NUMBER = 3.5;      // the smallest number on paper, in points
 const contentOf = paper => PAPERS[paper].map(side => side - 2 * MARGIN - SPARE);
 const usualPaper = locale => /-(US|CA)$/i.test(locale) ? "Letter" : "A4";
@@ -1587,13 +1642,18 @@ function writeRecipes(paper, swatches) {
     item.append(text);
     return item;
   }));
-  // The largest type that keeps the recipes on one page. A very long list runs on to more pages.
-  const recipes = $("recipes"), [width, height] = contentOf(paper), limit = height * 96 / 25.4;
+  // The largest type that keeps the recipes on one page, in columns of at least 21em. A very long list runs on to
+  // more pages, and then its numbers go across them.
+  const recipes = $("recipes"), list = $("recipeList").style, [width, height] = contentOf(paper), limit = height * 96 / 25.4;
   recipes.style.width = `${width + SPARE}mm`;
+  list.gridAutoFlow = "column";
   for (let size = 12 * width / contentOf("A4")[0]; size >= 6; size -= 0.25) {
+    const columns = Math.max(1, Math.floor(((width + SPARE) / POINT + 2 * size) / (23 * size)));
     recipes.style.fontSize = `${size}pt`;
-    if (recipes.offsetHeight <= limit) break;
+    list.gridTemplate = `repeat(${Math.ceil(kit.paints.length / columns)}, auto) / repeat(${columns}, minmax(0, 1fr))`;
+    if (recipes.offsetHeight <= limit) return;
   }
+  list.gridAutoFlow = "row";
 }
 
 async function prepareTemplate(paper) {
@@ -1601,7 +1661,9 @@ async function prepareTemplate(paper) {
   const blob = await new Promise(done => picture.toBlob(done, "image/png"));
   URL.revokeObjectURL(image.src);
   image.src = URL.createObjectURL(blob);
-  image.style.width = `${width}mm`;
+  // A share of the page, because Safari prints a millimetre 6.7 % too long and may use margins of its own.
+  const [short, long] = PAPERS[paper];
+  image.style.width = `${100 * width / ((isWide() ? long : short) - 2 * MARGIN)}%`;
   await image.decode();
 }
 
@@ -1616,6 +1678,9 @@ async function printPage(template) {
     $("pageStyle").textContent = `@page { size: ${template && isWide() ? `${long}mm ${short}mm` : `${short}mm ${long}mm`}; margin: ${MARGIN}mm; }`;
     document.body.classList.add("printing");
     window.print();
+  } catch (error) {      // too little memory for the template
+    console.warn(error);
+    $("missing").textContent = t("saveFailed");
   } finally { for (const button of buttons) button.disabled = false; }
 }
 // On a phone "afterprint" can come while the preview is still being drawn. So the page takes its usual look for
@@ -1629,8 +1694,8 @@ for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, end
 // ---------------------------------------------------------------- the palette
 
 function textColorOn(hex) {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-  return 0.299 * r + 0.587 * g + 0.114 * b > 140 ? "#000" : "#fff";
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";      // the one that stands out more
 }
 
 function buildPalette() {
@@ -1659,7 +1724,13 @@ function select(paint) {
   selected = paint;
   if (COMPACT.matches) sayColour(); else say();
   refresh();
+  keepPlace();
 }
+
+COMPACT.addEventListener("change", () => {      // the recipe moves between its panel and the message line
+  if (COMPACT.matches && selected && !message && $("catalog").hidden) sayColour();
+  if (!COMPACT.matches && message?.key === "chosen") say();
+});
 
 function refresh() {      // everything that depends on the selection or on what is painted
   for (const p of kit.paints) {
@@ -1680,7 +1751,6 @@ function refresh() {      // everything that depends on the selection or on what
   const count = { done: countRegions("done"), total: countRegions("total") };
   $("progress").textContent = t("progress", count);
   $("shortProgress").textContent = t("shortProgress", count);
-  keep();
   redraw();
 }
 
@@ -1688,30 +1758,59 @@ function refresh() {      // everything that depends on the selection or on what
 
 // The second click of a double-click is meant for what the first one hit. If something else has come under the
 // pointer since, such as the question or the catalog, that click does nothing.
-let clicked = null;
+let clicked = {};      // { target, x, y, time } of the last one
 window.addEventListener("click", event => {
   if (!event.detail) return;      // from the keyboard or from a script
   const target = event.target.closest("label") || event.target;      // a click on a label also clicks its check box
-  const stray = event.detail > 1 && target !== clicked;
-  clicked = target;
+  const stray = event.detail > 1 && target !== clicked.target;
+  clicked = { target, x: event.clientX, y: event.clientY, time: event.timeStamp };
   if (!stray) return;
   event.preventDefault();
   event.stopPropagation();
 }, true);
+// The canvas paints before the click comes, so it asks here whether a press is the second one on something else.
+const strayPress = event => clicked.target && clicked.target !== canvas && event.timeStamp - clicked.time < 500
+  && Math.hypot(event.clientX - clicked.x, event.clientY - clicked.y) < 30;
 
 $("open").onclick = () => $("file").click();
 $("choose").onclick = $("chooseMenu").onclick = openCatalog;
-const menuOpen = () => $("menu").matches(":popover-open");
-$("menu").addEventListener("click", event => { if (event.target.closest("button")) $("menu").hidePopover(); });
+
+// The menu is no popover, because older browsers have none and Safari before 18.3 does not close one by a press
+// beside it.
+const menuOpen = () => !$("menu").hidden;
+function showMenu(open) {
+  const inside = $("menu").contains(document.activeElement);
+  $("menu").hidden = !open;
+  $("menuButton").setAttribute("aria-expanded", open);
+  if (!open && inside) $("menuButton").focus();
+}
+$("menuButton").onclick = () => showMenu(!menuOpen());
+// Closed before the button does its work, so that a window it opens gives the focus back to the menu button.
+$("menu").addEventListener("click", event => { if (event.target.closest("button")) showMenu(false); }, true);
+window.addEventListener("pointerdown", event => {
+  if (!menuOpen() || event.target.closest("#menu, #menuButton")) return;
+  showMenu(false);
+  if (event.target === canvas) event.stopPropagation();      // this press does nothing else
+}, true);
+
 $("closeCatalog").onclick = closeCatalog;
-window.addEventListener("keydown", event => {      // the key Z stands at the same place in Russian, with another letter
-  const z = event.key.toLowerCase() === "z" || event.code === "KeyZ" && !/^[a-z]$/i.test(event.key);
-  if (!z || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || !$("catalog").hidden || $("ask").open || $("printing").open) return;
-  event.preventDefault();
-  undo();
+window.addEventListener("keydown", event => {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || !kit || !$("catalog").hidden || $("ask").open) return;
+  // On a Russian keyboard the key stands at the same place, with another letter.
+  const isKey = letter => event.key.toLowerCase() === letter || event.code === `Key${letter.toUpperCase()}` && !/^[a-z]$/i.test(event.key);
+  const printing = $("printing").open;
+  if (isKey("p")) {      // the browser would print the page with its buttons
+    event.preventDefault();
+    showMenu(false);
+    if (!printing) openPrinting();
+  } else if (isKey("z") && !printing) {
+    event.preventDefault();
+    undo();
+  }
 });
 window.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || $("ask").open || $("printing").open || menuOpen()) return;
+  if (event.key !== "Escape" || $("ask").open || $("printing").open) return;
+  if (menuOpen()) return showMenu(false);
   if (event.target === $("findText") && filters.text) {      // the first Escape only clears the search
     event.preventDefault();
     filters.text = "";
@@ -1763,7 +1862,8 @@ $("highlight").onclick = () => { highlighting = !highlighting; refresh(); };
 canvas.addEventListener("wheel", event => {
   event.preventDefault();
   const pixels = event.deltaY * (event.deltaMode === 1 ? 33 : 1);     // Firefox may count in lines
-  zoom(Math.exp(-pixels * (event.ctrlKey ? 0.01 : 0.002)), event.offsetX, event.offsetY);
+  // Two fingers on a touchpad arrive as the Ctrl key with small steps. A notch of a wheel is a large one.
+  zoom(Math.exp(-(event.ctrlKey ? clamp(pixels, -25, 25) * 0.01 : pixels * 0.002)), event.offsetX, event.offsetY);
 }, { passive: false });
 
 // The picture follows the middle of the fingers that are down, and their distance scales it. A press that neither
@@ -1782,8 +1882,16 @@ function grip() {      // of the first two fingers
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) };
 }
 
+// Two fingers beside the picture enlarge the whole page. Then the picture leaves its gestures to the browser, or
+// nothing in sight could make the page small again.
+let enlarged = false;
+window.visualViewport?.addEventListener("resize", () => {
+  enlarged = window.visualViewport.scale > 1.01;
+  document.body.classList.toggle("enlarged", enlarged);
+});
+
 canvas.addEventListener("pointerdown", event => {
-  if (!kit || event.button !== 0 || menuOpen()) return;      // a press beside the menu only closes it
+  if (!kit || event.button !== 0 || strayPress(event)) return;
   canvas.setPointerCapture(event.pointerId);
   const { offsetX: x, offsetY: y } = event;
   if (event.isPrimary) {      // the first finger down; whatever is left of an earlier press has lost its end
@@ -1807,6 +1915,7 @@ canvas.addEventListener("pointermove", event => {
     if (Math.hypot(x - press.x, y - press.y) < (event.pointerType === "mouse" ? 5 : 10)) return;
     spend();
   }
+  if (enlarged && event.pointerType === "touch") return;
   canvas.classList.add("dragging");
   const before = grip();
   Object.assign(finger, { x, y });
@@ -1826,19 +1935,22 @@ canvas.addEventListener("pointercancel", event => lift(event, false));
 canvas.addEventListener("pointerleave", () => showHover());
 canvas.addEventListener("contextmenu", event => {      // the right button; a finger that rests sends this too
   event.preventDefault();
-  if (kit && !press) pickColour(regionAt(event.offsetX, event.offsetY));
+  if (!kit || press && (press.timer || press.spent)) return;
+  if (press) spend();      // a Mac sends this during a press of the left button with the Control key
+  pickColour(regionAt(event.offsetX, event.offsetY));
 });
 
 const sizeNow = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
 let shownSize = sizeNow();      // of the canvas, when the view was last placed in it
 new ResizeObserver(() => {
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.round(canvas.clientWidth * dpr);
-  canvas.height = Math.round(canvas.clientHeight * dpr);
-  const before = shownSize, now = shownSize = sizeNow();
+  const before = shownSize, now = sizeNow();
+  if (!now.width || !now.height) return;      // out of sight while the page prints
+  shownSize = now;
   if (kit && fitted) fit();
   else if (kit) moveTo(view.x + (now.width - before.width) / 2, view.y + (now.height - before.height) / 2);      // the middle stays
+  draw();      // at once, because the canvas would stay empty until the next frame
 }).observe(canvas);
+window.addEventListener("resize", redraw);      // comes also when only the sharpness of the screen changes
 
 for (const [code, name] of Object.entries(LANGUAGES)) {
   const choice = new Option(name, code);

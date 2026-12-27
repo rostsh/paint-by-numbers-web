@@ -12,8 +12,8 @@ and nothing you do leaves your browser.
    window.
 2. Pick a colour in the palette, then click the regions with its number.
 
-It was tested in Chrome and Edge on Windows, with phone and tablet sizes imitated there. Other browsers need
-to be from 2024 or later.
+It was tested in Chrome and Edge on Windows, with phone and tablet sizes imitated there, and in WebKit 26, the
+engine of Safari. Other browsers need to be from 2024 or later.
 
 | To | Do this |
 |---|---|
@@ -31,10 +31,11 @@ to be from 2024 or later.
 | Go on with a painting | Open the page: the last painting comes back as you left it. The catalog shows how much of the other pictures is painted, and picking one goes on with it. |
 | See the painting without lines and numbers | Turn on **Preview**. Unpainted regions are white in it. |
 | Keep the result | Choose **Save picture** in the menu once everything except the grey areas is painted. It saves a PNG without lines or numbers. |
-| Paint on paper | Choose **Print...** in the menu. The template and the recipes for mixing the paints print separately, each on its own paper: A4, Letter, A3 or Tabloid. If the browser's print window asks for the paper, choose the same one. |
+| Paint on paper | Choose **Print...** in the menu. The template and the recipes for mixing the paints print separately, each on its own paper: A4, Letter, A3 or Tabloid. Ctrl+P opens the same window. If the browser asks for the paper, choose the same one, in the direction that the page names. In Safari you always have to do that yourself. |
 
-The tools stand between the picture and the palette. On a computer each has its word. On a phone the palette
-lies below the picture and scrolls sideways, and the recipe of the colour you choose appears above the tools.
+The tools stand between the picture and the palette. On a computer each has its word. On a phone
+held upright the palette lies below the picture and scrolls sideways. On a phone held sideways it stands to the
+right and scrolls down. In both, the recipe of the colour you choose appears in the message line.
 
 Small regions show their number once you zoom in. Hovering over a region also shows its number, at the
 bottom of the window.
@@ -46,7 +47,8 @@ bottom of the window.
   the page says so, and asks before another picture replaces the painting.
 - Of your own kit files, only the last one reopens by itself. Open an earlier one again, and its painting comes
   back too, even if the file has another name.
-- Two windows of the same browser with the same picture show the same painting.
+- Two windows of the same browser with the same picture show the same painting. What you paint in one of them
+  clears the undo steps of the other.
 - On the printed template, regions too small for a readable number have none. The print window says how many
   that are on the paper you choose. Larger paper has room for more numbers.
 - Browsers limit the size of a picture. A kit with more than about 268 million pixels, or fewer in
