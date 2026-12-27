@@ -217,7 +217,17 @@
     #gallery { --mat: 84px; }
     .card .mat { margin-bottom: 5px; }
   }
-  @media (max-height: 480px) and (min-aspect-ratio: 1/1) { .open #choices { order: 1; grid-template-columns: repeat(4, 1fr); } }
+  /* One line of filters leaves room for the pictures. What does not fit scrolls sideways, and the last one in view is cut off. */
+  @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+    .open #choices {
+      order: 1; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(144px, 1fr);
+      overflow-x: auto; scrollbar-width: none; margin: -3px; padding: 3px;      /* room for the ring of the focus */
+    }
+  }
+  @media (max-width: 760px) {
+    #table :is(th, td) { padding-left: 5px; padding-right: 5px; }
+    #table td:first-child { width: 114px; }
+  }
   /* The table becomes a list: the small picture, and beside it the name above the facts. */
   @media (max-width: 600px) {
     #table thead { display: none; }
@@ -226,6 +236,7 @@
     #table td { display: inline-block; padding: 0 12px 0 0; border: 0; }
     #table td:first-child { float: left; width: 116px; min-height: 66px; }      /* also before its picture has come */
     #table td:nth-child(2) { display: flow-root; }
+    #table td:empty { display: none; }
     #table td[data-words] { font-size: 0; }
     #table td[data-words]::after { content: attr(data-words); font-size: 14px; }
   }
@@ -319,6 +330,8 @@
     <div id="choices">
       <select id="findArtist" data-label="artist"></select>
       <select id="findKind" data-label="kind"></select>
+      <select id="findGenre" data-label="genre"></select>
+      <select id="findCollection" data-label="collection"></select>
       <select id="findComplexity" data-label="complexity"></select>
       <select id="orderBy" data-label="order">
         <option value="score" data-text="byScore"></option>
@@ -326,6 +339,7 @@
         <option value="name" data-text="byName"></option>
         <option value="artist" data-text="byArtist"></option>
         <option value="kind" data-text="byKind"></option>
+        <option value="genre" data-text="byGenre"></option>
       </select>
     </div>
     <div class="view">
@@ -345,6 +359,8 @@
         <th><button data-by="name" data-text="name"></button></th>
         <th><button data-by="artist" data-text="artist"></button></th>
         <th><button data-by="kind" data-text="kind"></button></th>
+        <th><button data-by="genre" data-text="genre"></button></th>
+        <th><button data-by="collection" data-text="collection"></button></th>
         <th><button data-by="paints" data-text="paints"></button></th>
         <th><button data-by="score" data-text="complexity"></button></th>
       </tr></thead>
@@ -464,6 +480,8 @@ const TEXTS = {
   name: { en: "Name", ru: "Название", es: "Título" },
   artist: { en: "Artist", ru: "Автор", es: "Artista" },
   kind: { en: "Kind", ru: "Тип", es: "Tipo" },
+  genre: { en: "Genre", ru: "Жанр", es: "Género" },
+  collection: { en: "Collection", ru: "Коллекция", es: "Colección" },
   paints: { en: "Paints", ru: "Краски", es: "Colores" },
   complexity: { en: "Complexity", ru: "Сложность", es: "Dificultad" },
   order: { en: "Order", ru: "Порядок", es: "Orden" },
@@ -472,16 +490,26 @@ const TEXTS = {
   byName: { en: "By name", ru: "По названию", es: "Por título" },
   byArtist: { en: "By artist", ru: "По автору", es: "Por artista" },
   byKind: { en: "By kind", ru: "По типу", es: "Por tipo" },
+  byGenre: { en: "By genre", ru: "По жанру", es: "Por género" },
+  byCollection: { en: "By collection", ru: "По коллекции", es: "Por colección" },
   view: { en: "View", ru: "Вид", es: "Vista" },
   gallery: { en: "Gallery", ru: "Галерея", es: "Galería" },
   table: { en: "Table", ru: "Таблица", es: "Tabla" },
   anyArtist: { en: "Any artist", ru: "Все авторы", es: "Todos los artistas" },
   noArtist: { en: "No artist given", ru: "Автор не указан", es: "Sin artista indicado" },
   anyKind: { en: "Any kind", ru: "Все типы", es: "Todos los tipos" },
+  anyGenre: { en: "Any genre", ru: "Все жанры", es: "Todos los géneros" },
+  anyCollection: { en: "Any collection", ru: "Все коллекции", es: "Todas las colecciones" },
   anyComplexity: { en: "Any complexity", ru: "Любая сложность", es: "Cualquier dificultad" },
   painting: { en: "Painting", ru: "Живопись", es: "Pintura" },
   drawing: { en: "Drawing", ru: "Рисунок", es: "Dibujo" },
   photograph: { en: "Photograph", ru: "Фотография", es: "Fotografía" },
+  history: { en: "History", ru: "История", es: "Historia" },
+  portrait: { en: "Portrait", ru: "Портрет", es: "Retrato" },
+  everyday: { en: "Everyday life", ru: "Бытовая сцена", es: "Escena cotidiana" },
+  landscape: { en: "Landscape", ru: "Пейзаж", es: "Paisaje" },
+  animals: { en: "Animals", ru: "Животные", es: "Animales" },
+  "still-life": { en: "Still life", ru: "Натюрморт", es: "Bodegón" },
   easy: { en: "Easy", ru: "Легко", es: "Fácil" },
   medium: { en: "Medium", ru: "Средне", es: "Media" },
   hard: { en: "Hard", ru: "Сложно", es: "Difícil" },
@@ -1097,11 +1125,14 @@ async function start() {
 
 const SITE = "https://rostsh.github.io/paint-by-numbers-web/";
 const KINDS = ["painting", "drawing", "photograph"], LEVELS = ["easy", "medium", "hard"];      // and keys of their texts
+const GENRES = ["history", "portrait", "everyday", "landscape", "animals", "still-life"];      // likewise
 const NO_ARTIST = "-";      // the filter value for pictures without an artist
-const FILTER_FIELDS = { text: "findText", artist: "findArtist", kind: "findKind", complexity: "findComplexity" };
+const NO_FILTERS = { text: "", artist: "", kind: "", genre: "", collection: "", complexity: "" };      // "" lets every picture through
+const FILTER_FIELDS = { text: "findText", artist: "findArtist", kind: "findKind", genre: "findGenre", collection: "findCollection",
+                        complexity: "findComplexity" };
 let catalog = null;         // its pictures, once it is loaded
 let namesLanguage = null;   // of the names in it, which arrive a little after a switch
-let filters = { text: "", artist: "", kind: "", complexity: "" };      // "" lets every picture through
+let filters = { ...NO_FILTERS };
 let order = { by: "score", down: false };
 let layout = remembered("catalog-view") === "table" ? "table" : "gallery";
 
@@ -1181,9 +1212,9 @@ async function loadCatalog() {
     return;
   }
   if (dropped()) return;
-  catalog = data.pictures;
+  catalog = data.pictures.map(p => ({ genre: "", collection: "", ...p }));      // a browser may keep a list from before the genres for a while
   namesLanguage = language;
-  filters.text = filters.artist = "";      // words of the former language
+  filters.text = filters.artist = filters.collection = "";      // words of the former language
   $("filters").hidden = false;
   catalogMessage();
   if (message?.key === "namesFailed") say();
@@ -1214,15 +1245,23 @@ async function pick(picture) {
   });
 }
 
+const hasCollections = () => catalog.some(p => p.collection);      // without any, the page does not speak of collections
+
 // Only what occurs in the catalog can be chosen, and every picture can be reached by some choice.
 function offerChoices() {
   const offer = (id, any, choices) => $(id).replaceChildren(new Option(any, ""), ...choices.map(([value, text]) => new Option(text, value)));
   const occurring = (key, codes) => codes.filter(code => catalog.some(p => p[key] === code)).map(code => [code, t(code)]);
-  const artists = [...new Set(catalog.map(p => p.artist).filter(Boolean))].sort((a, b) => a.localeCompare(b, language)).map(a => [a, a]);
+  const names = key => [...new Set(catalog.map(p => p[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b, language)).map(a => [a, a]);
+  const artists = names("artist");
   if (catalog.some(p => !p.artist)) artists.push([NO_ARTIST, t("noArtist")]);
   offer("findArtist", t("anyArtist"), artists);
   offer("findKind", t("anyKind"), occurring("kind", KINDS));
+  offer("findGenre", t("anyGenre"), occurring("genre", GENRES));
+  offer("findCollection", t("anyCollection"), names("collection"));
   offer("findComplexity", t("anyComplexity"), occurring("complexity", LEVELS));
+  $("findCollection").hidden = document.querySelector("#table [data-by=collection]").parentElement.hidden = !hasCollections();
+  $("orderBy").querySelector("[value=collection]")?.remove();      // Safari shows a choice that is only hidden
+  if (hasCollections()) $("orderBy").append(new Option(t("byCollection"), "collection"));
 }
 
 const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();      // without accents and case
@@ -1230,14 +1269,13 @@ const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
 function matches(p) {
   return plain(`${p.name} ${p.artist}`).includes(plain(filters.text.trim()))
     && (!filters.artist || (p.artist || NO_ARTIST) === filters.artist)
-    && (!filters.kind || p.kind === filters.kind)
-    && (!filters.complexity || p.complexity === filters.complexity);
+    && ["kind", "genre", "collection", "complexity"].every(key => !filters[key] || p[key] === filters[key]);
 }
 
-// Pictures without an artist come last, and equal ones stand by complexity, whichever way the order goes.
+// Pictures without an artist or collection come last, and equal ones stand by complexity, whichever way the order goes.
 function compare(a, b) {
-  if (order.by === "artist" && !a.artist !== !b.artist) return a.artist ? -1 : 1;
-  const [x, y] = [a, b].map(p => order.by === "kind" ? t(p.kind) : p[order.by]);
+  const [x, y] = [a, b].map(p => order.by === "kind" ? t(p.kind) : order.by === "genre" ? genreOf(p) : p[order.by]);
+  if (!x !== !y && typeof x === "string") return x ? -1 : 1;
   const difference = typeof x === "number" ? x - y : x.localeCompare(y, language);
   return (order.down ? -difference : difference) || a.score - b.score;
 }
@@ -1254,7 +1292,7 @@ function renderCatalog() {
   $("viewTable").setAttribute("aria-pressed", layout === "table");
   for (const [key, id] of Object.entries(FILTER_FIELDS)) if ($(id).value !== filters[key]) $(id).value = filters[key];
   $("orderBy").value = order.by;
-  const inUse = ["artist", "kind", "complexity"].filter(key => filters[key]).length;
+  const inUse = Object.keys(FILTER_FIELDS).filter(key => key !== "text" && filters[key]).length;
   $("moreFilters").textContent = inUse ? t("filtersInUse", { count: inUse }) : t("filters");
   for (const button of document.querySelectorAll("#table [data-by]"))
     button.parentElement.setAttribute("aria-sort", button.dataset.by !== order.by ? "none" : order.down ? "descending" : "ascending");
@@ -1287,6 +1325,8 @@ function thumbnail(picture) {
   return image;
 }
 
+const genreOf = picture => picture.genre && t(picture.genre);
+
 function levelMark(picture) {      // one to three filled squares and the word
   const squares = LEVELS.map((_, i) => make("i", i <= LEVELS.indexOf(picture.complexity) ? "on" : ""));
   return make("span", "level", ...squares, t(picture.complexity));
@@ -1309,10 +1349,11 @@ function galleryCard(picture) {
 
 function tableRow(picture) {
   const cell = (...content) => make("td", "", ...content);
+  const paints = cell(String(picture.paints));
+  paints.dataset.words = t("paintCount", { count: picture.paints });      // for the list, which has no headings
   const row = make("tr", "", cell(thumbnail(picture)), cell(make("button", "", picture.name), ...begunMark(picture)), cell(picture.artist),
-    cell(t(picture.kind)), cell(String(picture.paints)), cell(levelMark(picture)));
+    cell(t(picture.kind)), cell(genreOf(picture)), ...hasCollections() ? [cell(picture.collection)] : [], paints, cell(levelMark(picture)));
   row.dataset.id = picture.id;
-  row.cells[4].dataset.words = t("paintCount", { count: picture.paints });      // for the list, which has no headings
   row.onclick = () => pick(picture);      // a click on the button gets here as well
   return row;
 }
@@ -1893,7 +1934,7 @@ window.addEventListener("keydown", event => {
 for (const [key, id] of Object.entries(FILTER_FIELDS))
   $(id).addEventListener("input", () => { filters[key] = $(id).value; showChoice(); });
 $("moreFilters").onclick = () => $("moreFilters").setAttribute("aria-expanded", $("filters").classList.toggle("open"));
-$("clearFilters").onclick = () => { filters = { text: "", artist: "", kind: "", complexity: "" }; showChoice(); };
+$("clearFilters").onclick = () => { filters = { ...NO_FILTERS }; showChoice(); };
 $("orderBy").addEventListener("input", () => { order = { by: $("orderBy").value, down: false }; showChoice(); });
 for (const button of document.querySelectorAll("#table [data-by]")) button.onclick = () => {
   order = { by: button.dataset.by, down: order.by === button.dataset.by && !order.down };

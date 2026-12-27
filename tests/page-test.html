@@ -176,22 +176,23 @@ test("a second file while the question is open is ignored", async w => {
 // ---------------------------------------------------------------- the catalog
 
 const kitAddress = id => `catalog/kits/${id}.json`;
-const picture = (id, name, artist, kind, paints, complexity, score) => ({ id, name, artist, kind, paints, complexity, score,
+const picture = (id, name, artist, kind, paints, complexity, score, genre = "landscape", collection = "") => ({
+  id, name, artist, kind, genre, collection, paints, complexity, score,
   kit: `kits/${id}.json`, thumb: `thumbs/${id}.jpg`, width: 480, height: 270 });
 const oddName = 'Caf\u00e9 <b>"\u0416"</b> & Co';
 const pictures = [
-  picture("rye-36", "Rye", "Ivan Shishkin", "painting", 36, "medium", 118.8),
-  picture("rye-24", "Rye", "Ivan Shishkin", "painting", 24, "medium", 110.7),
+  picture("rye-36", "Rye", "Ivan Shishkin", "painting", 36, "medium", 118.8, "landscape", "Fields"),
+  picture("rye-24", "Rye", "Ivan Shishkin", "painting", 24, "medium", 110.7, "landscape", "Fields"),
   picture("sunrise", "Impression, Sunrise", "Claude Monet", "painting", 36, "easy", 60.3),
-  picture("roofs", "Rooftops", "", "photograph", 36, "medium", 104.7),
-  picture("cafe", oddName, "Zo\u00eb", "drawing", 12, "hard", 150.2),
+  picture("roofs", "Rooftops", "", "photograph", 36, "medium", 104.7, "everyday"),
+  picture("cafe", oddName, "Zo\u00eb", "drawing", 12, "hard", 150.2, "still-life", "At home"),
 ];
-// Name and artist in other languages. A picture or language that is not here has the English ones.
+// Name, artist and collection in other languages. A picture or language that is not here has the English ones.
 const names = {
-  ru: { "rye-36": ["Рожь", "Иван Шишкин"], "rye-24": ["Рожь", "Иван Шишкин"], sunrise: ["Впечатление", "Клод Моне"],
-        roofs: ["Крыши", ""], cafe: ["Кафе", "Зоя"] },
-  es: { "rye-36": ["Centeno", "Iván Shishkin"], "rye-24": ["Centeno", "Iván Shishkin"], sunrise: ["Impresión", "Claude Monet"],
-        roofs: ["Tejados", ""], cafe: ["Café", "Zoé"] },
+  ru: { "rye-36": ["Рожь", "Иван Шишкин", "Поля"], "rye-24": ["Рожь", "Иван Шишкин", "Поля"], sunrise: ["Впечатление", "Клод Моне", ""],
+        roofs: ["Крыши", "", ""], cafe: ["Кафе", "Зоя", "Дома"] },
+  es: { "rye-36": ["Centeno", "Iván Shishkin", "Campos"], "rye-24": ["Centeno", "Iván Shishkin", "Campos"], sunrise: ["Impresión", "Claude Monet", ""],
+        roofs: ["Tejados", "", ""], cafe: ["Café", "Zoé", "En casa"] },
 };
 const namesAddress = code => `catalog/catalog.${code}.json`;
 const nameOn = (w, id) => card(w, id).querySelector("strong").textContent;
@@ -205,7 +206,7 @@ function withCatalog(w, { missing = [], slow = {}, list = pictures, kit = twoReg
     if (slow[address]) await slow[address];
     if (missing.includes(address)) return { ok: false, status: 404, text: async () => "<html>not found" };
     const code = /^catalog\/catalog\.(\w+)\.json$/.exec(address)?.[1];
-    const translated = p => { const [name, artist] = names[code]?.[p.id] || [p.name, p.artist]; return { ...p, name, artist }; };
+    const translated = p => { const [name, artist, collection] = names[code]?.[p.id] || [p.name, p.artist, p.collection]; return { ...p, name, artist, collection }; };
     const content = code ? JSON.stringify({ format: "paint-catalog", version: 1, language: code, pictures: list.map(translated) })
       : kit;
     return { ok: true, status: 200, text: async () => content, json: async () => JSON.parse(content) };
@@ -504,6 +505,46 @@ test("only kinds and levels that occur are offered", async w => {
   equal(choices(w, "findComplexity"), ["Any complexity", "Easy", "Medium"]);
 });
 
+test("the genres to choose from", async w => {
+  await openedCatalog(w);
+  equal(choices(w, "findGenre"), ["Any genre", "Everyday life", "Landscape", "Still life"]);
+  set(w, "findGenre", "still-life");
+  equal(cards(w), ["cafe"]);
+});
+
+test("the collections to choose from", async w => {
+  await openedCatalog(w);
+  equal(choices(w, "findCollection"), ["Any collection", "At home", "Fields"]);
+  set(w, "findCollection", "Fields");
+  equal([cards(w), text(w, "moreFilters")], [["rye-24", "rye-36"], "Filters (1)"]);
+  set(w, "findGenre", "still-life");
+  equal([cards(w), text(w, "moreFilters")], [[], "Filters (2)"]);
+  by(w, "clearFilters").click();
+  equal([cards(w).length, by(w, "findGenre").value, by(w, "findCollection").value], [5, "", ""]);
+});
+
+const orders = w => [...by(w, "orderBy").options].map(option => option.value);
+
+test("without a collection, nothing speaks of collections", async w => {
+  await openedCatalog(w, { list: pictures.map(p => ({ ...p, collection: "" })) });
+  for (const code of ["en", "ru"]) {
+    choose(w, code);
+    await until(() => w.eval("namesLanguage") === code);
+    w.eval("catalog.forEach(p => p.collection = ''), showTexts()");      // the Russian names of the tests have some
+    by(w, "viewTable").click();
+    equal([code, shown(by(w, "findGenre")), shown(by(w, "findCollection")), shown(heading(w, "collection"))], [code, true, false, false]);
+    equal(orders(w), ["score", "paints", "name", "artist", "kind", "genre"]);
+    const row = w.document.querySelector('#table [data-id="rye-24"]');
+    equal([row.cells.length, row.querySelector("[data-words]").textContent], [7, "24"]);
+  }
+});
+
+test("a catalog from before the genres works", async w => {      // a browser may keep one for some minutes
+  await openedCatalog(w, { list: pictures.map(({ genre, collection, ...rest }) => rest) });
+  for (const key of ["genre", "score"]) set(w, "orderBy", key);
+  equal([cards(w).length, choices(w, "findGenre"), shown(by(w, "findCollection"))], [5, ["Any genre"], false]);
+});
+
 test("filters apply together", async w => {
   await openedCatalog(w);
   set(w, "findKind", "painting");
@@ -544,6 +585,18 @@ test("the order by artist, both ways", async w => {
   equal(rows(w), ["sunrise", "roofs", "rye-24", "rye-36", "cafe"]);
 });
 
+test("the order by genre and by collection", async w => {
+  await openedCatalog(w);
+  equal(orders(w), ["score", "paints", "name", "artist", "kind", "genre", "collection"]);
+  set(w, "orderBy", "genre");
+  equal(cards(w), ["roofs", "sunrise", "rye-24", "rye-36", "cafe"]);
+  by(w, "viewTable").click();
+  heading(w, "collection").click();
+  equal([rows(w), by(w, "orderBy").value], [["cafe", "rye-24", "rye-36", "sunrise", "roofs"], "collection"]);
+  heading(w, "collection").click();
+  equal(rows(w), ["rye-24", "rye-36", "cafe", "sunrise", "roofs"]);      // those without one stay last
+});
+
 test("both views share filters and order", async w => {
   await openedCatalog(w);
   equal([shown(by(w, "gallery")), shown(by(w, "table"))], [true, false]);
@@ -553,7 +606,8 @@ test("both views share filters and order", async w => {
   equal([shown(by(w, "gallery")), shown(by(w, "table"))], [false, true]);
   equal(rows(w), ["sunrise", "rye-24", "rye-36"]);
   const cells = [...w.document.querySelector('#table [data-id="rye-24"]').cells].slice(1).map(cell => cell.textContent);
-  equal(cells, ["Rye", "Ivan Shishkin", "Painting", "24", "Medium"]);
+  equal(cells, ["Rye", "Ivan Shishkin", "Painting", "Landscape", "Fields", "24", "Medium"]);
+  equal(w.document.querySelector('#table [data-id="rye-24"] [data-words]').textContent, "24");
 });
 
 test("the view is remembered", async w => {
@@ -724,7 +778,7 @@ test("a page from disk explains itself in every language", async w => {
 
 // The words on the page that do not come from the table, apart from names out of kits and catalogs.
 function strayWords(w) {
-  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "one.json", "Rye, Ivan Shishkin", "A4", "Letter", "A3", "Tabloid", ...pictures.flatMap(p => [p.name, p.artist])]);
+  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "one.json", "Rye, Ivan Shishkin", "A4", "Letter", "A3", "Tabloid", ...pictures.flatMap(p => [p.name, p.artist, p.collection])]);
   const seen = [w.document.title];
   for (const element of w.document.querySelectorAll("body, body *:not(script)")) {
     for (const node of element.childNodes) if (node.nodeType === 3) seen.push(node.data);
@@ -1873,13 +1927,18 @@ test("the catalog shows pictures beside its open filters", async w => {
     if (by(w, "moreFilters").getAttribute("aria-expanded") !== "true") by(w, "moreFilters").click();
     const gallery = rect(w, "#gallery");
     equal([width, code, gallery.height >= 100, gallery.bottom <= rect(w, "footer").top + 1], [width, code, true, true]);
+    for (const list of w.document.querySelectorAll("#choices select")) {      // readable, and within reach
+      list.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const { left, right } = list.getBoundingClientRect();
+      equal([width, code, list.id, right - left >= 140, left >= 0, right <= width], [width, code, list.id, true, true, true]);
+    }
   }
 });
 
 test("the filters can be read on a low phone", async w => {
   size(w, 320, 454);
   by(w, "moreFilters").click();
-  for (const id of ["findArtist", "findKind", "findComplexity", "orderBy"]) equal([id, by(w, id).offsetWidth >= 130], [id, true]);
+  for (const id of ["findArtist", "findKind", "findGenre", "findCollection", "findComplexity", "orderBy"]) equal([id, by(w, id).offsetWidth >= 130], [id, true]);
 });
 
 test("a new choice shows the catalog from its beginning", async w => {
@@ -1957,13 +2016,16 @@ test("a switch brings new names, a new order and empty text filters", async w =>
   set(w, "orderBy", "name");
   set(w, "findKind", "painting");
   set(w, "findArtist", "Ivan Shishkin");
+  set(w, "findGenre", "landscape");
+  set(w, "findCollection", "Fields");
   set(w, "findText", "rye");
   by(w, "viewTable").click();
   choose(w, "ru");
   equal(text(w, "count"), "2 картины");      // at once, still with the old names and filters
   await until(() => rows(w).length === 3);
   equal([rows(w), text(w, "count"), shown(by(w, "table"))], [["sunrise", "rye-24", "rye-36"], "3 картины", true]);
-  equal(["findText", "findArtist", "findKind", "orderBy"].map(id => by(w, id).value), ["", "", "painting", "name"]);
+  equal(["findText", "findArtist", "findCollection", "findKind", "findGenre", "orderBy"].map(id => by(w, id).value), ["", "", "", "painting", "landscape", "name"]);
+  equal(choices(w, "findCollection"), ["Все коллекции", "Дома", "Поля"]);
   equal(choices(w, "findArtist"), ["Все авторы", "Зоя", "Иван Шишкин", "Клод Моне", "Автор не указан"]);
 });
 

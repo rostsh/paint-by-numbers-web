@@ -9,6 +9,7 @@ Add-Type -AssemblyName System.Drawing
 if (-not $Catalog) { $Catalog = Join-Path $PSScriptRoot 'catalog' }
 $Catalog = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Catalog)
 $kinds = 'painting', 'drawing', 'photograph'
+$genres = 'history', 'portrait', 'everyday', 'landscape', 'animals', 'still-life'
 $utf8 = New-Object Text.UTF8Encoding $false
 $invariant = [Globalization.CultureInfo]::InvariantCulture
 
@@ -151,7 +152,7 @@ function Stop-OnProblems {
   exit 1
 }
 
-# The texts of a name or artist by language code, or $null if there is no English one.
+# The texts of a name, artist or collection by language code, or $null if there is no English one.
 function Get-Texts($Value, [string]$What, [string]$Id) {
   $texts = @{}
   if ($Value -is [Management.Automation.PSCustomObject]) {
@@ -183,9 +184,12 @@ $entries = @(foreach ($item in $list) {
   elseif ($ids.ContainsKey($id)) { $problems.Add("${id}: the id is used more than once") }
   $ids[$id] = $true
   if ($kinds -cnotcontains $item.kind) { $problems.Add("${id}: the kind is '$($item.kind)', but has to be one of $($kinds -join ', ')") }
+  if ($genres -cnotcontains $item.genre) { $problems.Add("${id}: the genre is '$($item.genre)', but has to be one of $($genres -join ', ')") }
   $name = Get-Texts $item.name 'name' $id
   $artist = @{}
   if ($null -ne $item.artist) { $artist = Get-Texts $item.artist 'artist' $id }
+  $collection = @{}
+  if ($null -ne $item.collection) { $collection = Get-Texts $item.collection 'collection' $id }
 
   $file = "$($item.kit)"
   if ($file -cnotmatch '^[A-Za-z0-9._-]+\.json$') { $problems.Add("${id}: the kit '$file' is not the plain name of a .json file") }
@@ -201,7 +205,8 @@ $entries = @(foreach ($item in $list) {
     if ($kit -and $kit.format -cne 'paint-kit') { $problems.Add("${id}: $file is not a kit file") }
     elseif ($kit -and 2, 3 -notcontains $kit.version) { $problems.Add("${id}: $file has kit version $($kit.version), only 2 and 3 are supported") }
   }
-  [pscustomobject]@{ Id = $id; File = $file; Kind = $item.kind; Name = $name; Artist = $artist; Kit = $null; Score = 0; Thumbnail = $null }
+  [pscustomobject]@{ Id = $id; File = $file; Kind = $item.kind; Genre = $item.genre; Name = $name; Artist = $artist; Collection = $collection
+    Kit = $null; Score = 0; Thumbnail = $null }
 })
 if (-not $entries.Count) { $problems.Add("$listFile has no entries") }
 Stop-OnProblems
@@ -223,13 +228,13 @@ function ConvertTo-JsonString([string]$Text) {      # ConvertTo-Json writes diff
   return '"' + [regex]::Replace($Text, '[\x00-\x1f"\\]', $escape) + '"'
 }
 
-$languages = @($entries | ForEach-Object { $_.Name.Keys; $_.Artist.Keys } | Sort-Object -Unique)
+$languages = @($entries | ForEach-Object { $_.Name.Keys; $_.Artist.Keys; $_.Collection.Keys } | Sort-Object -Unique)
 $missing = New-Object Collections.Generic.List[string]
 $catalogs = @{}
 foreach ($language in $languages) {
   $lines = foreach ($entry in $entries) {
     $text = @{}
-    foreach ($what in 'Name', 'Artist') {
+    foreach ($what in 'Name', 'Artist', 'Collection') {
       $texts = $entry.$what
       $text[$what] = "$($texts['en'])"
       if ($texts.ContainsKey($language)) { $text[$what] = $texts[$language] }
@@ -237,6 +242,7 @@ foreach ($language in $languages) {
     }
     '{"id":' + (ConvertTo-JsonString $entry.Id) + ',"name":' + (ConvertTo-JsonString $text.Name) +
       ',"artist":' + (ConvertTo-JsonString $text.Artist) + ',"kind":' + (ConvertTo-JsonString $entry.Kind) +
+      ',"genre":' + (ConvertTo-JsonString $entry.Genre) + ',"collection":' + (ConvertTo-JsonString $text.Collection) +
       ',"paints":' + @($entry.Kit.paints).Count + ',"complexity":"' + (Get-Level $entry.Score) +
       '","score":' + $entry.Score.ToString('0.0', $invariant) + ',"kit":' + (ConvertTo-JsonString "kits/$($entry.File)") +
       ',"thumb":' + (ConvertTo-JsonString "thumbs/$($entry.Id).jpg") +

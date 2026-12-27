@@ -103,9 +103,9 @@ function Test-Case([string]$Name, [scriptblock]$Body) {
   catch { $script:failed++; "FAILED  $Name - $($_.Exception.Message)" }
 }
 
-$plain = '"kind":"painting","name":{"en":"Lines"}'
-$languages = '[{"id":"both","kit":"a.json","kind":"painting","settings":"-keep 2","name":{"en":"Rye","uk":"\u0416\u0438\u0442\u043e"},"artist":{"en":"Shishkin","uk":"\u0428\u0438\u0448\u043a\u0456\u043d"}},' +
-  '{"id":"english","kit":"a.json","kind":"drawing","name":{"en":"Only English"},"artist":{"en":"Someone"}}]'
+$plain = '"kind":"painting","genre":"landscape","name":{"en":"Lines"}'
+$languages = '[{"id":"both","kit":"a.json","kind":"painting","genre":"landscape","settings":"-keep 2","collection":{"en":"Fields","uk":"\u041f\u043e\u043b\u044f"},"name":{"en":"Rye","uk":"\u0416\u0438\u0442\u043e"},"artist":{"en":"Shishkin","uk":"\u0428\u0438\u0448\u043a\u0456\u043d"}},' +
+  '{"id":"english","kit":"a.json","kind":"drawing","genre":"still-life","name":{"en":"Only English"},"artist":{"en":"Someone"}}]'
 
 # ---------------------------------------------------------------- the tests
 
@@ -166,14 +166,16 @@ try {
 
     Test-Case "$shell every mistake at once" {
       $list = '[{"id":"twice","kit":"k.json",' + $plain + '},{"id":"twice","kit":"k.json",' + $plain + '},' +
-        '{"id":"Bad Id","kit":"k.json",' + $plain + '},{"id":"a-sketch","kit":"k.json","kind":"sketch","name":{"en":"S"}},' +
-        '{"id":"nameless","kit":"k.json","kind":"painting","name":{"uk":"S"}},{"id":"no-kit","kit":"gone.json",' + $plain + '},' +
-        '{"id":"too-old","kit":"v1.json",' + $plain + '}]'
+        '{"id":"Bad Id","kit":"k.json",' + $plain + '},{"id":"a-sketch","kit":"k.json","kind":"sketch","genre":"history","name":{"en":"S"}},' +
+        '{"id":"nameless","kit":"k.json","kind":"painting","genre":"portrait","name":{"uk":"S"}},{"id":"no-kit","kit":"gone.json",' + $plain + '},' +
+        '{"id":"too-old","kit":"v1.json",' + $plain + '},{"id":"no-genre","kit":"k.json","kind":"painting","name":{"en":"S"}},' +
+        '{"id":"odd-genre","kit":"k.json","kind":"painting","genre":"seascape","name":{"en":"S"}},' +
+        '{"id":"odd-collection","kit":"k.json","collection":{"uk":"S"},' + $plain + '}]'
       $folder = New-Catalog "$shell-wrong" $list @{ 'k.json' = (New-StripeKit 1); 'v1.json' = (New-StripeKit 1).Replace('"version":3', '"version":1') }
       $before = Get-Snapshot $folder
       $run = Invoke-Build $shell $folder
       Assert-Equal $run.Code 1 'exit code'
-      foreach ($part in 'twice', 'Bad Id', 'sketch', 'nameless', 'gone.json', 'v1.json') { Assert-Holds $run.Text $part 'output' }
+      foreach ($part in 'twice', 'Bad Id', 'sketch', 'nameless', 'gone.json', 'v1.json', 'no-genre', 'seascape', 'odd-collection') { Assert-Holds $run.Text $part 'output' }
       Assert-Equal (Get-Snapshot $folder) $before 'files'
     }
 
@@ -209,22 +211,25 @@ try {
       Assert-Built $run
       Assert-Equal ((Read-Pictures $folder 'en' | ForEach-Object { $_.name }) -join '|') 'Rye|Only English' 'English names'
       Assert-Equal ((Read-Pictures $folder 'uk' | ForEach-Object { $_.name }) -join '|') ((-join [char[]](0x416, 0x438, 0x442, 0x43e)) + '|Only English') 'other names'
+      Assert-Equal ((Read-Pictures $folder 'en' | ForEach-Object { "$($_.genre) $($_.collection)" }) -join '|') 'landscape Fields|still-life ' 'genres and collections'
+      Assert-Equal @(Read-Pictures $folder 'uk')[0].collection (-join [char[]](0x41f, 0x43e, 0x43b, 0x44f)) 'other collection'
       Assert-Holds (Read-Text "$folder\catalog.uk.json") '"language":"uk"' 'catalog'
       $missing = @($run.Text -split "`r?`n" | Where-Object { $_ -match '\buk\b' -and $_ -match 'english' })
       if (-not $missing.Count) { throw "the missing translation is not named in: $($run.Text)" }
       if ((Read-Text "$folder\catalog.en.json").Contains('settings')) { throw 'the settings were copied' }
     }
 
-    Test-Case "$shell no artist" {
+    Test-Case "$shell no artist, no collection" {
       $folder = New-Catalog "$shell-artist" ('[{"id":"nobody","kit":"k.json",' + $plain + '}]') @{ 'k.json' = (New-StripeKit 1) }
       Assert-Built (Invoke-Build $shell $folder)
       Assert-Holds (Read-Text "$folder\catalog.en.json") '"artist":""' 'catalog'
+      Assert-Holds (Read-Text "$folder\catalog.en.json") '"collection":""' 'catalog'
     }
 
     Test-Case "$shell odd letters" {
       $name = "O'Neil & " + '"Caf' + [char]0xe9 + '" <b>' + [char]0x416 + ' \ /'
       $written = $name.Replace('\', '\\').Replace('"', '\"')
-      $folder = New-Catalog "$shell-letters" ('[{"id":"odd","kit":"k.json","kind":"painting","name":{"en":"' + $written + '"}}]') @{ 'k.json' = (New-StripeKit 1) }
+      $folder = New-Catalog "$shell-letters" ('[{"id":"odd","kit":"k.json","kind":"painting","genre":"animals","name":{"en":"' + $written + '"}}]') @{ 'k.json' = (New-StripeKit 1) }
       Assert-Built (Invoke-Build $shell $folder)
       Assert-Equal @(Read-Pictures $folder)[0].name $name 'name'
     }
