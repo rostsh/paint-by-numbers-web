@@ -444,7 +444,9 @@ let language = firstLanguage(remembered("language"), navigator.languages);
 function setLanguage(code) {
   language = code;
   remember("language", code);
+  if (message?.key === "namesFailed") say();      // it was about the former language
   showTexts();
+  if (catalog || !$("catalog").hidden) loadCatalog();
 }
 
 // The text in the current language. A value can be a function, called each time the text is written: that way
@@ -703,6 +705,7 @@ const KINDS = ["painting", "drawing", "photograph"], LEVELS = ["easy", "medium",
 const NO_ARTIST = "-";      // the filter value for pictures without an artist
 const FILTER_FIELDS = { text: "findText", artist: "findArtist", kind: "findKind", complexity: "findComplexity" };
 let catalog = null;         // its pictures, once it is loaded
+let namesLanguage = null;   // of the names in it, which arrive a little after a switch
 let filters = { text: "", artist: "", kind: "", complexity: "" };      // "" lets every picture through
 let order = { by: "score", down: false };
 let layout = remembered("catalog-view") === "table" ? "table" : "gallery";
@@ -743,10 +746,16 @@ function showCatalogMessage() {
   $("catalogMessage").hidden = !catalogNote;
 }
 
-async function openCatalog() {
+function openCatalog() {
   showCatalog(true);
   $("catalog").focus();
-  if (catalog) return;
+  loadCatalog();
+}
+
+// Fetches the catalog with names in the current language. An answer that comes after a further switch is dropped.
+// If the first catalog fails, the reader can try again; if only new names fail, the present ones stay.
+async function loadCatalog() {
+  if (namesLanguage === language) return;
   if (onDisk()) {
     catalogMessage(() => {
       const link = make("a", "", t("openSite"));
@@ -755,13 +764,16 @@ async function openCatalog() {
     });
     return;
   }
-  catalogMessage(() => [t("loadingCatalog")]);
+  if (!catalog) catalogMessage(() => [t("loadingCatalog")]);
+  const wanted = language, dropped = () => wanted !== language || namesLanguage === language;
+  let data;
   try {
-    const data = JSON.parse(await fetchText(`catalog/catalog.${language}.json`));
+    data = JSON.parse(await fetchText(`catalog/catalog.${wanted}.json`));
     if (data.format !== "paint-catalog" || data.version !== 1) throw new Failure("catalogFormat");
-    catalog = data.pictures;
   } catch (error) {
+    if (dropped()) return;
     const reason = reasonOf(error);
+    if (catalog) return say("namesFailed", { reason });
     catalogMessage(() => {
       const again = make("button", "", t("tryAgain"));
       again.onclick = openCatalog;
@@ -769,10 +781,14 @@ async function openCatalog() {
     });
     return;
   }
-  catalogMessage();
-  offerChoices();
+  if (dropped()) return;
+  catalog = data.pictures;
+  namesLanguage = language;
+  filters.text = filters.artist = "";      // words of the former language
   $("filters").hidden = false;
-  renderCatalog();
+  catalogMessage();
+  if (message?.key === "namesFailed") say();
+  showTexts();
 }
 
 function closeCatalog() {
@@ -784,10 +800,14 @@ function closeCatalog() {
 }
 
 function pick(picture) {
-  const alike = catalog.filter(p => p.name === picture.name && p.artist === picture.artist).length > 1;
+  const now = () => catalog.find(p => p.id === picture.id) || picture;      // its present name, if it is still there
   openKit({
-    title: () => alike ? t("titleWithPaints", { title: picture.name, count: picture.paints }) : picture.name,
-    heading: () => [picture.name, picture.artist].filter(Boolean).join(", "),
+    title: () => {
+      const { id, name, artist, paints } = now();
+      const alike = catalog.some(p => p.id !== id && p.name === name && p.artist === artist);
+      return alike ? t("titleWithPaints", { title: name, count: paints }) : name;
+    },
+    heading: () => [now().name, now().artist].filter(Boolean).join(", "),
     name: picture.id,
     load: () => fetchText(`catalog/${picture.kit}`),
   });

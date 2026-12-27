@@ -176,8 +176,17 @@ const pictures = [
   picture("roofs", "Rooftops", "", "photograph", 36, "medium", 104.7),
   picture("cafe", oddName, "Zo\u00eb", "drawing", 12, "hard", 150.2),
 ];
+// Name and artist in other languages. A picture or language that is not here has the English ones.
+const names = {
+  ru: { "rye-36": ["Рожь", "Иван Шишкин"], "rye-24": ["Рожь", "Иван Шишкин"], sunrise: ["Впечатление", "Клод Моне"],
+        roofs: ["Крыши", ""], cafe: ["Кафе", "Зоя"] },
+  es: { "rye-36": ["Centeno", "Iván Shishkin"], "rye-24": ["Centeno", "Iván Shishkin"], sunrise: ["Impresión", "Claude Monet"],
+        roofs: ["Tejados", ""], cafe: ["Café", "Zoé"] },
+};
+const namesAddress = code => `catalog/catalog.${code}.json`;
+const nameOn = (w, id) => card(w, id).querySelector("strong").textContent;
 
-// Answers the page's requests: the catalog, and the kit of two regions for every picture. `missing` lists addresses
+// Answers the page's requests: the catalogs, and the kit of two regions for every picture. `missing` lists addresses
 // that do not exist, and `slow` holds a promise to wait for by address. Returns the list of addresses asked for.
 function withCatalog(w, { missing = [], slow = {}, list = pictures } = {}) {
   const asked = [];
@@ -185,8 +194,10 @@ function withCatalog(w, { missing = [], slow = {}, list = pictures } = {}) {
     asked.push(address);
     if (slow[address]) await slow[address];
     if (missing.includes(address)) return { ok: false, status: 404, text: async () => "<html>not found" };
-    const content = address === "catalog/catalog.en.json"
-      ? JSON.stringify({ format: "paint-catalog", version: 1, language: "en", pictures: list }) : twoRegionKit();
+    const code = /^catalog\/catalog\.(\w+)\.json$/.exec(address)?.[1];
+    const translated = p => { const [name, artist] = names[code]?.[p.id] || [p.name, p.artist]; return { ...p, name, artist }; };
+    const content = code ? JSON.stringify({ format: "paint-catalog", version: 1, language: code, pictures: list.map(translated) })
+      : twoRegionKit();
     return { ok: true, status: 200, text: async () => content, json: async () => JSON.parse(content) };
   };
   return asked;
@@ -791,6 +802,149 @@ test("the page fits half a laptop screen", async w => {
     choose(w, code);
     equal([width, code, w.document.documentElement.scrollWidth <= width], [width, code, true]);
   }
+});
+
+// ---------------------------------------------------------------- names in the chosen language
+
+test("the catalog comes in the chosen language", async w => {
+  const asked = withCatalog(w);
+  choose(w, "ru");
+  await pause(50);
+  equal(asked, []);
+  by(w, "choose").click();
+  await until(() => cards(w).length === 5);
+  equal([nameOn(w, "rye-24"), asked], ["Рожь", [namesAddress("ru")]]);
+});
+
+test("a switch brings new names, a new order and empty text filters", async w => {
+  await openedCatalog(w);
+  set(w, "orderBy", "name");
+  set(w, "findKind", "painting");
+  set(w, "findArtist", "Ivan Shishkin");
+  set(w, "findText", "rye");
+  by(w, "viewTable").click();
+  choose(w, "ru");
+  equal(text(w, "count"), "2 картины");      // at once, still with the old names and filters
+  await until(() => rows(w).length === 3);
+  equal([rows(w), text(w, "count"), shown(by(w, "table"))], [["sunrise", "rye-24", "rye-36"], "3 картины", true]);
+  equal(["findText", "findArtist", "findKind", "orderBy"].map(id => by(w, id).value), ["", "", "painting", "name"]);
+  equal(choices(w, "findArtist"), ["Все авторы", "Зоя", "Иван Шишкин", "Клод Моне", "Автор не указан"]);
+});
+
+test("the open picture and the question change their names", async w => {
+  await openedCatalog(w);
+  card(w, "rye-24").click();
+  await until(() => w.eval("kit"));
+  paintLeft(w);
+  const ru = later();
+  withCatalog(w, { slow: { [namesAddress("ru")]: ru.promise } });
+  choose(w, "ru");
+  equal(text(w, "fileName"), "Rye, Ivan Shishkin");
+  by(w, "choose").click();
+  card(w, "rye-36").click();
+  await until(() => by(w, "ask").open);
+  starts(text(w, "askText"), "Вы закрасили 1 из 2 участков картины «Rye (24 краски)».");
+  ru.arrive();
+  await until(() => text(w, "fileName") === "Рожь, Иван Шишкин");
+  equal([text(w, "askText"), by(w, "ask").open], ["Вы закрасили 1 из 2 участков картины «Рожь (24 краски)». "
+    + "Если открыть картину «Рожь (36 красок)», ваша работа пропадёт.", true]);
+});
+
+test("a kit that was loading during the switch gets its new name", async w => {
+  const rye = later();
+  await openedCatalog(w, { slow: { [kitAddress("rye-24")]: rye.promise } });
+  card(w, "rye-24").click();
+  await until(() => text(w, "status") === "Loading Rye (24 paints)...");
+  choose(w, "ru");
+  await until(() => text(w, "status") === "Загружается «Рожь (24 краски)»...");
+  rye.arrive();
+  await until(() => w.eval("kit"));
+  equal(text(w, "fileName"), "Рожь, Иван Шишкин");
+});
+
+test("only the last language counts", async w => {
+  const ru = later(), es = later();
+  await openedCatalog(w, { slow: { [namesAddress("ru")]: ru.promise, [namesAddress("es")]: es.promise } });
+  choose(w, "ru");
+  choose(w, "es");
+  es.arrive();
+  await until(() => nameOn(w, "roofs") === "Tejados");
+  ru.arrive();
+  await pause(100);
+  equal([nameOn(w, "roofs"), text(w, "count")], ["Tejados", "5 cuadros"]);
+});
+
+test("back to the language of the names, everything stays", async w => {
+  const ru = later();
+  await openedCatalog(w, { slow: { [namesAddress("ru")]: ru.promise } });
+  set(w, "findText", "rye");
+  choose(w, "ru");
+  choose(w, "en");
+  ru.arrive();
+  await pause(100);
+  equal([cards(w), by(w, "findText").value, nameOn(w, "rye-24")], [["rye-24", "rye-36"], "rye", "Rye"]);
+});
+
+test("names that cannot be loaded", async w => {
+  await openedCatalog(w);
+  set(w, "findText", "rye");
+  withCatalog(w, { missing: [namesAddress("ru")] });
+  choose(w, "ru");
+  await until(() => text(w, "status") === "Не удалось загрузить названия на этом языке: сервер вернул ошибку 404.");
+  equal([nameOn(w, "rye-24"), text(w, "count"), by(w, "findText").value], ["Rye", "2 картины", "rye"]);
+  withCatalog(w);
+  by(w, "closeCatalog").click();
+  by(w, "choose").click();
+  await until(() => nameOn(w, "rye-24") === "Рожь");
+});
+
+test("a second try that succeeds clears the message", async w => {
+  await openedCatalog(w);
+  by(w, "closeCatalog").click();
+  withCatalog(w, { missing: [namesAddress("ru")] });
+  choose(w, "ru");
+  await until(() => text(w, "status").startsWith("Не удалось загрузить названия"));
+  withCatalog(w);
+  by(w, "choose").click();
+  await until(() => nameOn(w, "rye-24") === "Рожь");
+  equal(text(w, "status"), "");
+});
+
+test("a late failure of another language says nothing", async w => {
+  const ru = later();
+  await openedCatalog(w, { slow: { [namesAddress("ru")]: ru.promise }, missing: [namesAddress("ru")] });
+  choose(w, "ru");
+  choose(w, "es");
+  await until(() => nameOn(w, "roofs") === "Tejados");
+  ru.arrive();
+  await pause(100);
+  equal(text(w, "status"), "");
+});
+
+test("a switch during the first loading", async w => {
+  const en = later();
+  withCatalog(w, { slow: { [namesAddress("en")]: en.promise }, missing: [namesAddress("ru")] });
+  by(w, "choose").click();
+  equal(text(w, "catalogMessage"), "Loading the catalog...");
+  choose(w, "ru");
+  await until(() => by(w, "catalogMessage").querySelector("button"));
+  equal(text(w, "catalogMessage"), "Не удалось загрузить каталог: сервер вернул ошибку 404. Попробовать снова");
+  en.arrive();
+  await pause(100);
+  equal(cards(w), []);
+  choose(w, "es");
+  await until(() => cards(w).length === 5);
+  equal([nameOn(w, "roofs"), shown(by(w, "catalogMessage"))], ["Tejados", false]);
+});
+
+test("a picture that has left the catalog keeps its name", async w => {
+  await openedCatalog(w);
+  card(w, "sunrise").click();
+  await until(() => w.eval("kit"));
+  withCatalog(w, without("sunrise"));
+  choose(w, "ru");
+  await until(() => w.eval("namesLanguage") === "ru");
+  equal(text(w, "fileName"), "Impression, Sunrise, Claude Monet");
 });
 
 runAll();
