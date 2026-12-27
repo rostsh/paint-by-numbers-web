@@ -7,8 +7,9 @@ and nothing you do leaves your browser.
 
 ## Use it
 
-1. Choose **Choose a picture...** and pick one from the catalog. If you have a kit file of your own, choose
-   **Open kit...** in the menu instead, or drop the file on the window.
+1. Pick a picture from the catalog, which opens on your first visit. Later, **Choose a picture...** brings it
+   back. If you have a kit file of your own, choose **Open kit...** in the menu instead, or drop the file on the
+   window.
 2. Pick a colour in the palette, then click the regions with its number.
 
 It was tested in Chrome and Edge on Windows.
@@ -24,6 +25,9 @@ It was tested in Chrome and Edge on Windows.
 | Find the regions of a colour | Turn on **Highlight**. |
 | Paint all regions of a colour | Choose **Fill colour**. |
 | Paint everything | Choose **Fill entire picture** in the menu. |
+| Take back a step | Choose **Undo**, or press Ctrl+Z. It covers every step since you opened the picture. |
+| Begin again | Choose **Start over** in the menu. **Undo** brings the painting back. |
+| Go on with a painting | Open the page: the last painting comes back as you left it. The catalog shows how much of the other pictures is painted, and picking one goes on with it. |
 | See the painting without lines and numbers | Turn on **Preview**. Unpainted regions are white in it. |
 | Keep the result | Choose **Save picture** in the menu once everything except the grey areas is painted. It saves a PNG without lines or numbers. |
 | Paint on paper | Choose **Print instructions** in the menu. It prints the template and the recipes for mixing the paints, one page each. Untick **with colour swatches** to print the recipes without them. |
@@ -36,8 +40,12 @@ bottom of the window.
 
 ## Good to know
 
-- There is no undo, and reloading the page starts the picture over. Before another picture replaces a
-  painting, the page asks.
+- Your paintings are stored in this browser on this device, and nowhere else. Clearing the browser's data deletes
+  them, and Safari may delete them after about a week without a visit. If a browser refuses to store anything,
+  the page says so, and asks before another picture replaces the painting.
+- Of your own kit files, only the last one reopens by itself. Open an earlier one again, and its painting comes
+  back too, even if the file has another name.
+- Paint a picture in one window only. With two, the painting of the window you used last is stored.
 - On the printed template, regions too small for a readable number have none. The page tells you how many
   there are.
 - Browsers limit the size of a picture. A kit with more than about 268 million pixels is saved at the
@@ -66,7 +74,7 @@ This needs Windows, and a copy of this repository on your computer.
 
    | Field | Content |
    |---|---|
-   | `id` | Lower-case letters, digits and hyphens. No other entry may have the same. |
+   | `id` | Lower-case letters, digits and hyphens. No other entry may have the same. A kit with other regions or paints needs a new one, because paintings are stored under it. |
    | `kit` | The name of the file in `catalog\kits`, with the same upper-case and lower-case letters |
    | `kind` | `painting`, `drawing` or `photograph` |
    | `settings` | Optional: a note on how the kit was made |

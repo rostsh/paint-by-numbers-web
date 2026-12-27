@@ -44,11 +44,6 @@
     user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   }
   canvas.dragging { cursor: grabbing; }
-  #empty {
-    position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px;
-    padding: 16px; text-align: center;
-  }
-  #empty div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 
   /* The tools stand between the picture and the palette in every layout. */
   #tools {
@@ -59,7 +54,6 @@
     position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; padding: 5px 1px;
     font-size: 11px; line-height: 1.15; background: none; border-color: transparent;
   }
-  #tools button:hover:enabled { background: var(--hover); }
   #zoomText { font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
 
   aside { grid-area: aside; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); }
@@ -68,11 +62,11 @@
     overflow-y: auto; padding: 12px; display: grid; align-content: start;
     grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
   }
-  .swatch { height: 56px; padding: 0; line-height: 1.15; border-color: rgba(0, 0, 0, .35); }
+  .swatch { height: 56px; scroll-margin: 8px; padding: 0; line-height: 1.15; border-color: rgba(0, 0, 0, .35); }
   .swatch b { display: block; font-size: 19px; }
   .swatch small { font-size: 11px; white-space: nowrap; }
   .swatch[aria-pressed="true"] { outline: 3px solid #111; outline-offset: 2px; }
-  button[aria-pressed="true"].toggle, #tools button[aria-pressed="true"], button.primary {
+  button[aria-pressed="true"].toggle, #tools button[aria-pressed="true"] {
     background: var(--pressed); border-color: var(--pressed); color: #fff;
   }
 
@@ -82,7 +76,6 @@
     color: inherit; background: var(--control); border: 1px solid #888; border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
   }
   #menu button { width: 100%; padding: 8px 10px; text-align: left; border: 0; }
-  #menu button:hover:enabled { background: var(--hover); }
   #menu small { display: block; margin: -4px 10px 6px; color: var(--quiet); }
   #menu label { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
   #menu label:last-child { margin-top: 6px; border-top: 1px solid var(--line); }
@@ -133,6 +126,7 @@
   .card strong { font-size: 15px; line-height: 1.3; }
   .card .facts { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 4px; white-space: nowrap; }
   .quiet { color: var(--quiet); }
+  .begun { display: block; font-weight: 600; }
   .level i { display: inline-block; width: 9px; height: 9px; margin-right: 2px; border: 1px solid var(--pressed); border-radius: 2px; }
   .level i.on { background: var(--pressed); }
   .level i:last-of-type { margin-right: 6px; }
@@ -144,6 +138,10 @@
   dialog::backdrop { background: rgba(0, 0, 0, .4); }
   dialog p { margin: 0 0 16px; }
   dialog div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+  @media (hover: hover) {      /* a finger would leave these marks behind */
+    #tools button:hover:enabled:not([aria-pressed="true"]), #menu button:hover:enabled { background: var(--hover); }
+  }
 
   /* Room for fingers. iPhones enlarge the page when a field with text below 16 px is used. */
   @media (pointer: coarse), (max-aspect-ratio: 1/1), (max-height: 480px) {
@@ -176,7 +174,7 @@
     #status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.3; white-space: normal; }
     #tools { display: flex; flex-direction: row; justify-content: space-around; width: auto; padding: 4px; border-left: 0; border-top: 1px solid var(--line); }
     #zoomIn { order: 1; }
-    #tools button:not(#zoomIn, #zoomOut) { order: 2; }
+    #tools button:not(#undo, #zoomIn, #zoomOut) { order: 2; }
     aside { border-left: 0; border-top: 1px solid var(--line); }
     #palette { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); max-height: 30vh; padding: 8px; }
   }
@@ -237,9 +235,9 @@
 <!-- The words are in the table TEXTS below. An element names its entry: data-text for its content, data-hint for the
      title, data-label for the aria-label, data-placeholder for the placeholder. -->
 <header>
-  <button id="choose" data-text="choose"></button>
+  <button id="choose" class="tool" data-text="choose"></button>
   <span id="fileName"></span>
-  <button id="closeCatalog" data-text="closeCatalog" hidden></button>
+  <button id="closeCatalog" data-text="back" hidden></button>
   <button id="menuButton" popovertarget="menu" data-text="menu"></button>
 </header>
 
@@ -251,19 +249,17 @@
   <button id="print" class="tool" data-text="print" data-hint="printHint" disabled></button>
   <label class="tool"><input id="swatches" type="checkbox" checked> <span data-text="swatches"></span></label>
   <button id="fillPicture" class="tool" data-text="fillPicture" disabled></button>
+  <button id="startOver" class="tool" data-text="startOver" disabled></button>
   <label><span data-text="language"></span> <select id="language" autocomplete="off"></select></label>
 </div>
 <input id="file" type="file" accept=".json" hidden>
 
 <div id="surface">
   <canvas id="canvas"></canvas>
-  <div id="empty">
-    <span data-text="start"></span>
-    <div><button id="chooseStart" class="primary" data-text="choose"></button><button id="openStart" data-text="open"></button></div>
-  </div>
 </div>
 
 <div id="tools" role="group" data-label="tools">
+  <button id="undo" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/></svg><span data-text="undo"></span></button>
   <button id="zoomIn" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15.2 15.2 21 21M10 7v6M7 10h6"/></svg><span data-text="zoomIn"></span></button>
   <div id="zoomText"></div>
   <button id="zoomOut" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15.2 15.2 21 21M7 10h6"/></svg><span data-text="zoomOut"></span></button>
@@ -352,7 +348,9 @@ let kit = null;                      // { width, height, paints, lines, regions 
 let selected = null;                 // the chosen paint
 let highlighting = false;
 let previewing = false;              // colours only, as in the saved picture
-let previewCopy = null;              // { picture, done }: the preview when that many regions were painted
+let previewCopy = null;              // { picture, changes }: the preview after that many changes
+let changes = 0;                     // of what is painted
+let steps = [];                      // for undo: { regions, done }, what each step painted or took away
 let blink = null;                    // { region, on }
 let blinkTimer = 0;
 let view = { scale: 1, x: 0, y: 0 }; // screen = picture * scale + (x, y), in CSS pixels
@@ -368,6 +366,7 @@ const TEXTS = {
   // header and menu
   pageTitle: { en: "Paint by numbers - trial", ru: "Картины по номерам — пробная версия", es: "Pintar por números - versión de prueba" },
   choose: { en: "Choose a picture...", ru: "Выбрать картину...", es: "Elegir un cuadro..." },
+  welcome: { en: "Choose a picture to paint", ru: "Выберите картину для раскрашивания", es: "Elige un cuadro para pintar" },
   menu: { en: "Menu", ru: "Меню", es: "Menú" },
   open: { en: "Open kit...", ru: "Открыть набор...", es: "Abrir kit..." },
   save: { en: "Save picture", ru: "Сохранить картину", es: "Guardar imagen" },
@@ -395,14 +394,10 @@ const TEXTS = {
   zoomIn: { en: "Zoom in", ru: "Увеличить", es: "Ampliar" },
   fit: { en: "Fit", ru: "Вписать", es: "Ajustar" },
   back: { en: "Back to painting", ru: "Вернуться к картине", es: "Volver al cuadro" },
-  closeCatalog: { en: "Close catalog", ru: "Закрыть каталог", es: "Cerrar catálogo" },
   language: { en: "Language", ru: "Язык", es: "Idioma" },
-  // start page and side panel
-  start: {
-    en: "Pick a picture from the catalog, or open a kit file from your computer.",
-    ru: "Выберите картину в каталоге или откройте файл набора со своего компьютера.",
-    es: "Elige un cuadro del catálogo o abre un kit guardado en tu equipo.",
-  },
+  undo: { en: "Undo", ru: "Отменить", es: "Deshacer" },
+  startOver: { en: "Start over", ru: "Начать заново", es: "Empezar de nuevo" },
+  // side panel
   noColour: { en: "No colour selected.", ru: "Цвет не выбран.", es: "Ningún color seleccionado." },
   fillColour: { en: "Fill colour", ru: "Закрасить цветом", es: "Rellenar color" },
   highlight: { en: "Highlight", ru: "Подсветить", es: "Resaltar" },
@@ -449,6 +444,7 @@ const TEXTS = {
     ru: ["{count} краска", "{count} краски", "{count} красок"],
     es: ["{count} color", "{count} colores"],
   },
+  begun: { en: "{done} of {total} painted", ru: "Закрашено {done} из {total}", es: "{done} de {total} pintadas" },
   noMatch: { en: "No pictures match these filters.", ru: "Нет картин, подходящих под эти фильтры.", es: "Ningún cuadro coincide con estos filtros." },
   clearFilters: { en: "Clear filters", ru: "Сбросить фильтры", es: "Quitar filtros" },
   loadingCatalog: { en: "Loading the catalog...", ru: "Каталог загружается...", es: "Cargando el catálogo..." },
@@ -499,6 +495,22 @@ const TEXTS = {
     en: "Pick a colour, then the regions with its number. Zoom in to see the numbers of small regions.",
     ru: "Выберите цвет, затем участки с его номером. Увеличьте картину, чтобы увидеть номера мелких участков.",
     es: "Elige un color y luego las zonas con su número. Amplía el cuadro para ver los números de las zonas pequeñas.",
+  },
+  notKept: {
+    en: "This browser does not let the page save your painting. It is lost when the page closes.",
+    ru: "Этот браузер не позволяет сохранять вашу работу. Она пропадёт, когда вы закроете страницу.",
+    es: "Este navegador no permite guardar lo que pintas. Se perderá al cerrar la página.",
+  },
+  kitChanged: {
+    en: "This picture has changed since you painted it, so it starts afresh.",
+    ru: "Эта картина изменилась с тех пор, как вы её раскрашивали, поэтому она начинается заново.",
+    es: "Este cuadro ha cambiado desde que lo pintaste, así que empieza de nuevo.",
+  },
+  undone: { en: "Last step undone.", ru: "Последний шаг отменён.", es: "Último paso deshecho." },
+  startedOver: {
+    en: "The painting starts over. Undo brings it back.",
+    ru: "Картина начата заново. «Отменить» вернёт прежнюю работу.",
+    es: "El cuadro empieza de nuevo. «Deshacer» recupera lo pintado.",
   },
   progress: {
     en: "{done} of {total} regions painted",
@@ -558,9 +570,9 @@ const TEXTS = {
   onlyGrey: { en: "{recipe} (only for grey areas)", ru: "{recipe} (только для серых участков)", es: "{recipe} (solo para las zonas grises)" },
 };
 
-// Storage can be blocked. The page then works without remembering.
+// Storage can be blocked or full. The page then works without remembering. `remember` returns whether it worked.
 function remembered(name) { try { return localStorage.getItem(name); } catch { return null; } }
-function remember(name, value) { try { localStorage.setItem(name, value); } catch { } }
+function remember(name, value) { try { localStorage.setItem(name, value); return true; } catch { return false; } }
 
 // The language chosen earlier, otherwise the first of the browser's languages that the page has.
 function firstLanguage(saved, wanted) {
@@ -631,7 +643,8 @@ function showTexts() {
   showCatalogMessage();
   showQuestion();
   if (catalog) { offerChoices(); renderCatalog(); }
-  if (kit) { $("fileName").textContent = kit.heading(); refresh(); }
+  $("fileName").textContent = kit ? kit.heading() : t("welcome");
+  if (kit) refresh();
 }
 
 // ---------------------------------------------------------------- the kit file
@@ -782,11 +795,12 @@ const countRegions = key => kit.paints.reduce((n, p) => n + p[key], 0);      // 
 let question = null;      // the values of the question on the screen
 function showQuestion() { $("askText").textContent = question ? t("ask", question) : ""; }
 
-// Asks before a painting is replaced. While the question is open, any further request counts as a no.
+// Asks before a painting is replaced that could not be stored. While the question is open, any further request
+// counts as a no.
 async function mayReplace(title) {
   const ask = $("ask");
   if (ask.open) return false;
-  if (!kit || !countRegions("done")) return true;
+  if (!kit || kept || !countRegions("done")) return true;
   question = { done: countRegions("done"), total: countRegions("total"), title: kit.title, next: title };
   showQuestion();
   ask.returnValue = "";      // stays empty when Escape closes the question
@@ -801,33 +815,34 @@ async function mayReplace(title) {
 
 // Every way to open a kit leads here. `title` names it in messages and `heading` stands in the header; both are
 // functions, because a picture is called differently in every language. `name` is the start of the saved picture's
-// file name, and `load` fetches the text. Returns whether the kit is on screen.
+// file name, and `load` fetches the text. `id` stands for the picture in the storage; an own kit gets its checksum
+// for that. Returns whether the kit is on screen.
 let opening = 0;      // counts the requests: a kit that arrives after a later request is dropped
-async function openKit({ title, heading, name, load }) {
+async function openKit({ id, title, heading, name, load }) {
   if (!await mayReplace(title)) return false;
   const turn = ++opening;
   say("loading", { title });
-  let loaded;
+  let loaded, check;
   try {
     const text = await load();
     if (turn !== opening) return false;
     loaded = readKit(text);
+    check = checksum(text);
+    if (!id) keepKit({ id: OWN + check, name: title(), text });
   } catch (error) {
     if (turn === opening) say("openFailed", { title, reason: reasonOf(error) });
     return false;
   }
-  showKit(loaded, { title, heading, name });
+  showKit(loaded, { id: id || OWN + check, check, title, heading, name });
   return true;
 }
 
-async function openFile(file) {
-  if (!file) return false;
-  const title = () => file.name;
-  return openKit({ title, heading: title, name: file.name.replace(/\.json$/i, ""), load: () => file.text() });
-}
+const ownKit = (name, load) => ({ title: () => name, heading: () => name, name: name.replace(/\.json$/i, ""), load });
+async function openFile(file) { return !!file && openKit(ownKit(file.name, () => file.text())); }
 
-function showKit(loaded, { title, heading, name }) {
-  kit = Object.assign(loaded, { title, heading, name });
+function showKit(loaded, about) {
+  kit = Object.assign(loaded, about);
+  steps = [];
   selected = blink = null;
   previewing = false;
   previewCopy = null;
@@ -838,13 +853,98 @@ function showKit(loaded, { title, heading, name }) {
     if (r.paint) r.paint.total++;
   }
   closeCatalog();
-  $("empty").hidden = true;
-  $("fileName").textContent = heading();
+  $("fileName").textContent = kit.heading();
   for (const id of ["zoomIn", "zoomOut", "fit", "print", "preview"]) $(id).disabled = false;
   showHover();
+  const before = progressOf(kit.id), same = before?.check === kit.check;
+  if (!same || !restore(before)) fit();
   buildPalette();
-  fit();
-  say("ready");
+  remember(LAST, kit.id);
+  say(!kept ? "notKept" : before && !same ? "kitChanged" : "ready");
+}
+
+// ---------------------------------------------------------------- saved progress
+
+// Each picture has an entry in localStorage: { check, done, count, total, paint, view }. `check` is the checksum of
+// its kit, `done` has one bit for each region, and `view` is [scale, x, y] with the point in the middle of the
+// window, or null while the picture is fitted. localStorage writes at once, so closing the page loses nothing.
+const LAST = "last-painting", OWN = "own:", entryOf = id => `painting:${id}`;
+let kept = true;      // whether the browser stores the painting
+
+function checksum(text) {      // 53 bits, good enough to tell kits apart
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909);
+  b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909);
+  return (2 ** 32 * (b & 0x1fffff) + (a >>> 0)).toString(36);
+}
+
+function progressOf(id) {
+  try {
+    const entry = JSON.parse(remembered(entryOf(id)));
+    return typeof entry?.done === "string" ? entry : null;
+  } catch { return null; }      // damaged
+}
+
+function keep() {
+  const bytes = new Uint8Array(Math.ceil(kit.regions.length / 8));
+  kit.regions.forEach((r, i) => { if (r.done) bytes[i >> 3] |= 1 << (i & 7); });
+  const { scale, x, y } = view;
+  kept = remember(entryOf(kit.id), JSON.stringify({
+    check: kit.check, done: btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join("")),
+    count: countRegions("done"), total: countRegions("total"), paint: selected?.number,
+    view: fitted ? null : [scale, (canvas.clientWidth / 2 - x) / scale, (canvas.clientHeight / 2 - y) / scale],
+  }));
+}
+
+function restore({ done, paint, view: place }) {      // returns whether it has set the view
+  let bits = "";
+  try { bits = atob(done); } catch { }
+  change(kit.regions.filter((r, i) => r.paint && bits.charCodeAt(i >> 3) >> (i & 7) & 1), true);
+  selected = kit.paints.find(p => p.number === paint) || null;
+  if (!Array.isArray(place) || !(place[0] > 0)) return false;
+  view.scale = place[0];
+  zoom(1, place[1] * view.scale + view.x, place[2] * view.scale + view.y, canvas.clientWidth / 2, canvas.clientHeight / 2);
+  return true;
+}
+
+// The text of the last own kit, { id, name, text }. It can be megabytes long, too much for localStorage.
+function inStore(mode, act) {
+  return new Promise((done, fail) => {
+    const opened = indexedDB.open("paint-by-numbers", 1);
+    opened.onupgradeneeded = () => opened.result.createObjectStore("kits");
+    opened.onerror = () => fail(opened.error);
+    opened.onsuccess = () => {
+      const work = opened.result.transaction("kits", mode), request = act(work.objectStore("kits"));
+      work.oncomplete = () => { opened.result.close(); done(request.result); };
+      work.onabort = () => { opened.result.close(); fail(work.error); };
+    };
+  });
+}
+const keepKit = own => inStore("readwrite", kits => kits.put(own, "last")).catch(console.warn);
+const keptKit = () => inStore("readonly", kits => kits.get("last")).catch(console.warn);
+
+// The page starts with the last painting, or with the catalog if there is none or it cannot be opened.
+async function start() {
+  const last = remembered(LAST), turn = opening;
+  if (last?.startsWith(OWN)) {
+    const own = await keptKit();
+    if (turn !== opening) return;
+    if (own?.id === last && await openKit(ownKit(own.name, () => own.text))) return;
+  } else if (last) {
+    await loadCatalog();
+    if (turn !== opening) return;
+    const picture = catalog?.find(p => p.id === last);
+    if (picture && await pick(picture)) return;
+  }
+  if (kit || !$("catalog").hidden) return;      // the reader was faster
+  const failure = message;
+  openCatalog();
+  if (failure) say(failure.key, failure.values);
 }
 
 // ---------------------------------------------------------------- the catalog
@@ -877,9 +977,8 @@ async function fetchText(address) {
 }
 
 function showCatalog(open) {
-  $("catalog").hidden = $("closeCatalog").hidden = !open;
-  $("closeCatalog").dataset.text = kit ? "back" : "closeCatalog";
-  $("closeCatalog").textContent = t($("closeCatalog").dataset.text);
+  $("catalog").hidden = !open;
+  $("closeCatalog").hidden = !open || !kit;
   $("choose").disabled = $("surface").inert = $("tools").inert = document.querySelector("aside").inert = open;
   document.body.classList.toggle("choosing", open);
 }
@@ -896,7 +995,9 @@ function showCatalogMessage() {
 }
 
 function openCatalog() {
+  opening++;      // whoever asks for the catalog no longer waits for the last painting
   say();
+  if (catalog) renderCatalog();      // the progress may have changed
   showCatalog(true);
   $("catalog").focus();
   loadCatalog();
@@ -910,7 +1011,9 @@ async function loadCatalog() {
     catalogMessage(() => {
       const link = make("a", "", t("openSite"));
       link.href = SITE;
-      return [`${t("fromDisk")} `, link];
+      const own = make("button", "", t("open"));
+      own.onclick = () => $("file").click();
+      return [`${t("fromDisk")} `, link, " ", own];
     });
     return;
   }
@@ -942,16 +1045,18 @@ async function loadCatalog() {
 }
 
 function closeCatalog() {
-  if ($("catalog").hidden) return;
+  if ($("catalog").hidden || !kit) return;
   opening++;      // back at the painting, nobody expects a picture that is still loading to replace it
   showCatalog(false);
   ($("choose").offsetParent ? $("choose") : $("menuButton")).focus();      // a phone has the first one in the menu
   say();
 }
 
-function pick(picture) {
+async function pick(picture) {
+  if (kit?.id === picture.id) return closeCatalog();
   const now = () => catalog.find(p => p.id === picture.id) || picture;      // its present name, if it is still there
-  openKit({
+  return openKit({
+    id: picture.id,
     title: () => {
       const { id, name, artist, paints } = now();
       const alike = catalog.some(p => p.id !== id && p.name === name && p.artist === artist);
@@ -1030,10 +1135,16 @@ function levelMark(picture) {      // one to three filled squares and the word
   return make("span", "level", ...squares, t(picture.complexity));
 }
 
+function begunMark(picture) {
+  const { count, total } = progressOf(picture.id) || {};
+  return count > 0 ? [make("span", "begun", t("begun", { done: count, total }))] : [];
+}
+
 function galleryCard(picture) {
   const card = make("button", "card", make("span", "mat", thumbnail(picture)), make("strong", "", picture.name),
     make("span", "quiet", picture.artist || "\u00a0"),
-    make("span", "facts", make("span", "", t("paintCount", { count: picture.paints })), levelMark(picture), make("span", "quiet", t(picture.kind))));
+    make("span", "facts", make("span", "", t("paintCount", { count: picture.paints })), levelMark(picture), make("span", "quiet", t(picture.kind))),
+    ...begunMark(picture));
   card.dataset.id = picture.id;
   card.onclick = () => pick(picture);
   return card;
@@ -1041,7 +1152,7 @@ function galleryCard(picture) {
 
 function tableRow(picture) {
   const cell = (...content) => make("td", "", ...content);
-  const row = make("tr", "", cell(thumbnail(picture)), cell(make("button", "", picture.name)), cell(picture.artist),
+  const row = make("tr", "", cell(thumbnail(picture)), cell(make("button", "", picture.name), ...begunMark(picture)), cell(picture.artist),
     cell(t(picture.kind)), cell(String(picture.paints)), cell(levelMark(picture)));
   row.dataset.id = picture.id;
   row.cells[4].dataset.words = t("paintCount", { count: picture.paints });      // for the list, which has no headings
@@ -1076,6 +1187,7 @@ function placeViewSpots() {
       top: Math.max(area.top, box.top), bottom: Math.min(area.bottom, box.bottom) }, 30 / view.scale);
   }
   redraw();
+  keep();
 }
 
 let drawPending = false;
@@ -1118,9 +1230,8 @@ function draw() {
 // Drawing all regions takes a few tenths of a second, too long for each step of a zoom or a drag. So they are
 // drawn once per change, and the copy is scaled to the view. Closer up than the copy, few regions are in view.
 function drawPreview(regions, dots) {
-  const done = countRegions("done");
-  if (!previewCopy || previewCopy.done !== done)
-    previewCopy = { done, picture: paintedPicture(Math.sqrt(16e6 / (kit.width * kit.height))) };
+  if (previewCopy?.changes !== changes)
+    previewCopy = { changes, picture: paintedPicture(Math.sqrt(16e6 / (kit.width * kit.height))) };
   if (dots * kit.width <= previewCopy.picture.width) {
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(previewCopy.picture, 0, 0, kit.width, kit.height);
@@ -1221,6 +1332,33 @@ function regionMeantAt(sx, sy) {
 
 // ---------------------------------------------------------------- painting
 
+function change(regions, done) {
+  for (const r of regions) {
+    r.done = done;
+    r.paint.done += done ? 1 : -1;
+  }
+  changes++;
+}
+
+function step(regions, done) {      // a change that undo can take back
+  change(regions, done);
+  steps.push({ regions, done });
+}
+
+function undo() {
+  const last = steps.pop();
+  if (!last) return;
+  change(last.regions, !last.done);
+  say("undone");
+  refresh();
+}
+
+function startOver() {
+  step(kit.regions.filter(r => r.done), false);
+  say("startedOver");
+  refresh();
+}
+
 function paint(region) {
   if (!region) return;
   if (!region.paint) return say("greyRegion");
@@ -1230,8 +1368,7 @@ function paint(region) {
     return startBlink(region);
   }
   if (region.done) return;
-  region.done = true;
-  selected.done++;
+  step([region], true);
   say("painted", { number: selected.number });
   refresh();
 }
@@ -1244,14 +1381,9 @@ function pickColour(region) {
 }
 
 function fill(paints) {
-  let count = 0;
-  for (const r of kit.regions) {
-    if (r.done || !paints.includes(r.paint)) continue;
-    r.done = true;
-    r.paint.done++;
-    count++;
-  }
-  say("filled", { count });
+  const regions = kit.regions.filter(r => !r.done && paints.includes(r.paint));
+  step(regions, true);
+  say("filled", { count: regions.length });
   refresh();
 }
 
@@ -1424,12 +1556,15 @@ function refresh() {      // everything that depends on the selection or on what
   $("fillPicture").disabled = kit.paints.every(p => p.done === p.total);
   $("save").disabled = kit.regions.some(r => r.paint && !r.done && r.kind !== "grey");   // grey areas may stay grey
   $("saveNote").hidden = !$("save").disabled;
+  $("undo").disabled = !steps.length;
+  $("startOver").disabled = !kit.regions.some(r => r.done);
   $("highlight").disabled = !selected || previewing;
   $("preview").setAttribute("aria-pressed", previewing);
   $("highlight").setAttribute("aria-pressed", highlighting);
   const count = { done: countRegions("done"), total: countRegions("total") };
   $("progress").textContent = t("progress", count);
   $("shortProgress").textContent = t("shortProgress", count);
+  keep();
   redraw();
 }
 
@@ -1448,11 +1583,17 @@ window.addEventListener("click", event => {
   event.stopPropagation();
 }, true);
 
-$("open").onclick = $("openStart").onclick = () => $("file").click();
-$("choose").onclick = $("chooseMenu").onclick = $("chooseStart").onclick = openCatalog;
+$("open").onclick = () => $("file").click();
+$("choose").onclick = $("chooseMenu").onclick = openCatalog;
 const menuOpen = () => $("menu").matches(":popover-open");
 $("menu").addEventListener("click", event => { if (event.target.closest("button")) $("menu").hidePopover(); });
 $("closeCatalog").onclick = closeCatalog;
+window.addEventListener("keydown", event => {      // the key Z stands at the same place in Russian, with another letter
+  const z = event.key.toLowerCase() === "z" || event.code === "KeyZ" && !/^[a-z]$/i.test(event.key);
+  if (!z || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || !$("catalog").hidden || $("ask").open) return;
+  event.preventDefault();
+  undo();
+});
 window.addEventListener("keydown", event => {
   if (event.key !== "Escape" || $("ask").open || menuOpen()) return;
   if (event.target === $("findText") && filters.text) {      // the first Escape only clears the search
@@ -1490,6 +1631,8 @@ $("preview").onclick = () => {
 };
 $("fillColour").onclick = () => fill([selected]);
 $("fillPicture").onclick = () => fill(kit.paints);
+$("undo").onclick = undo;
+$("startOver").onclick = startOver;
 $("highlight").onclick = () => { highlighting = !highlighting; refresh(); };
 
 canvas.addEventListener("wheel", event => {
@@ -1570,6 +1713,7 @@ for (const [code, name] of Object.entries(LANGUAGES)) {
 }
 $("language").addEventListener("input", () => setLanguage($("language").value));
 showTexts();
+start();
 </script>
 </body>
 </html>

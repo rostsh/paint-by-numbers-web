@@ -11,7 +11,8 @@
 <script>
 "use strict";
 const tests = [];
-const test = (name, body) => tests.push({ name, body });
+// `answers` are those of withCatalog for the first visit, which every test begins with.
+const test = (name, body, answers) => tests.push({ name, body, answers });
 
 function equal(actual, expected) {
   const [a, b] = [actual, expected].map(v => JSON.stringify(v));
@@ -29,30 +30,35 @@ async function until(condition) {
   throw new Error(`waited in vain for ${condition}`);
 }
 
-// A new page. Its own variables are not properties of the window: read them with w.eval("kit").
-async function freshPage() {
+// A new page, as after a reload. It loads the catalog at once, so the answers have to be there before its script
+// runs. Its own variables are not properties of the window: read them with w.eval("kit").
+let source = null;
+async function freshPage(answers) {
+  source ??= (await (await fetch("../index.html")).text()).replace("<head>", '<head><base href="../">');
   for (const old of document.querySelectorAll("iframe")) old.remove();
   const frame = document.createElement("iframe");
   frame.width = 1200;
   frame.height = 800;
-  frame.src = "../index.html";
-  const loaded = new Promise(done => frame.onload = done);
   document.body.append(frame);
-  await loaded;
   const w = frame.contentWindow;
   w.failures = [];
+  w.asked = withCatalog(w, answers);
   w.addEventListener("error", event => w.failures.push(event.message));
   w.addEventListener("unhandledrejection", event => w.failures.push(String(event.reason)));
+  w.document.open();
+  w.document.write(source);
+  w.document.close();
   return w;
 }
 
 async function runAll() {
   let lines = [], failed = 0;
-  for (const { name, body } of tests) {
+  for (const { name, body, answers } of tests) {
     try {
       localStorage.clear();
       localStorage.setItem("language", "en");      // whatever the browser speaks
-      const w = await freshPage();
+      const w = await freshPage(answers);
+      if (!answers) await until(() => cards(w).length === 5);
       await Promise.race([body(w), pause(5000).then(() => { throw new Error("not finished after 5 seconds"); })]);
       if (w.failures.length) throw new Error(`the page reported: ${w.failures.join("; ")}`);
       lines.push(`ok      ${name}`);
@@ -90,8 +96,12 @@ const openText = (w, content, name) => {
 };
 const paintLeft = w => w.eval("selected = kit.paints[0], paint(kit.regions[0])");
 
+// Makes the browser refuse to store anything. Only then does the page ask before it replaces a painting.
+const block = w => Object.defineProperty(w, "localStorage", { get() { throw new Error("blocked"); } });
+
 // A page with one.json open and its left region painted, and the question about two.json on the screen.
 async function askedAbout(w, content = twoRegionKit(), name = "two.json") {
+  block(w);
   await openText(w, twoRegionKit(), "one.json");
   paintLeft(w);
   const answer = openText(w, content, name);
@@ -188,7 +198,7 @@ const nameOn = (w, id) => card(w, id).querySelector("strong").textContent;
 
 // Answers the page's requests: the catalogs, and the kit of two regions for every picture. `missing` lists addresses
 // that do not exist, and `slow` holds a promise to wait for by address. Returns the list of addresses asked for.
-function withCatalog(w, { missing = [], slow = {}, list = pictures } = {}) {
+function withCatalog(w, { missing = [], slow = {}, list = pictures, kit = twoRegionKit() } = {}) {
   const asked = [];
   w.fetch = async address => {
     asked.push(address);
@@ -197,7 +207,7 @@ function withCatalog(w, { missing = [], slow = {}, list = pictures } = {}) {
     const code = /^catalog\/catalog\.(\w+)\.json$/.exec(address)?.[1];
     const translated = p => { const [name, artist] = names[code]?.[p.id] || [p.name, p.artist]; return { ...p, name, artist }; };
     const content = code ? JSON.stringify({ format: "paint-catalog", version: 1, language: code, pictures: list.map(translated) })
-      : twoRegionKit();
+      : kit;
     return { ok: true, status: 200, text: async () => content, json: async () => JSON.parse(content) };
   };
   return asked;
@@ -214,23 +224,22 @@ const press = (w, target, key) => target.dispatchEvent(new w.KeyboardEvent("keyd
 // One click of the mouse. `count` is 2 for the second click of a double-click.
 const clickOf = (w, target, count) =>
   target.dispatchEvent(new w.MouseEvent("click", { detail: count, bubbles: true, cancelable: true }));
+const askFor = w => { if (shown(by(w, "catalog"))) w.openCatalog(); else by(w, "choose").click(); };
+// Opens the catalog as if it had not been loaded yet.
 async function openedCatalog(w, answers) {
   const asked = withCatalog(w, answers);
-  by(w, "choose").click();
+  w.eval("catalog = namesLanguage = null, $('gallery').replaceChildren()");
+  askFor(w);
   await until(() => cards(w).length > 0);
   return asked;
 }
+const NOTHING = { missing: ["catalog/catalog.en.json"] };      // the answers for a page whose catalog cannot be loaded
 
-test("the page starts without the catalog", async w => {
-  equal(shown(by(w, "catalog")), false);
-  equal(shown(by(w, "empty")), true);
-  equal(w.performance.getEntriesByType("resource").filter(r => r.name.includes("catalog/")).length, 0);
-});
-
-test("the start page leads to the catalog", async w => {
-  withCatalog(w);
-  by(w, "chooseStart").click();
-  await until(() => cards(w).length === 5);
+test("a first visit starts with the catalog", async w => {
+  equal([shown(by(w, "catalog")), text(w, "fileName"), w.asked], [true, "Choose a picture to paint", ["catalog/catalog.en.json"]]);
+  equal([shown(by(w, "closeCatalog")), shown(by(w, "choose"))], [false, false]);      // there is nothing to go back to
+  press(w, w.document.body, "Escape");
+  equal(shown(by(w, "catalog")), true);
 });
 
 test("the catalog shows its pictures, easiest first", async w => {
@@ -243,11 +252,10 @@ test("the catalog shows its pictures, easiest first", async w => {
 });
 
 test("the catalog is loaded once", async w => {
-  const asked = await openedCatalog(w);
-  by(w, "closeCatalog").click();
+  await openText(w, twoRegionKit(), "one.json");
   by(w, "choose").click();
   equal(cards(w).length, 5);
-  equal(asked, ["catalog/catalog.en.json"]);
+  equal(w.asked, ["catalog/catalog.en.json"]);
 });
 
 test("names show as written", async w => {
@@ -270,7 +278,8 @@ test("picking opens the kit", async w => {
   equal(text(w, "fileName"), "Rooftops");
 });
 
-test("picking asks when something is painted", async w => {
+test("picking asks when something is painted and nothing can be stored", async w => {
+  block(w);
   await openText(w, twoRegionKit(), "one.json");
   paintLeft(w);
   const asked = await openedCatalog(w);
@@ -288,6 +297,7 @@ test("two kits of one picture are told apart by their paints", async w => {
   card(w, "rye-24").click();
   await until(() => w.eval("kit"));
   equal(text(w, "fileName"), "Rye, Ivan Shishkin");
+  block(w);
   paintLeft(w);
   by(w, "choose").click();
   card(w, "rye-36").click();
@@ -345,6 +355,7 @@ test("going back to the painting drops a slow download", async w => {
 
 test("a slow download does not replace the painting behind the question", async w => {
   const rye = later();
+  block(w);
   await openText(w, twoRegionKit(), "one.json");
   paintLeft(w);
   await openedCatalog(w, { slow: { [kitAddress("rye-24")]: rye.promise } });
@@ -362,6 +373,7 @@ test("a slow download does not replace the painting behind the question", async 
 });
 
 test("a double-click on a picture does not answer the question", async w => {
+  block(w);
   await openText(w, twoRegionKit(), "one.json");
   paintLeft(w);
   await openedCatalog(w);
@@ -374,13 +386,12 @@ test("a double-click on a picture does not answer the question", async w => {
   await until(() => w.eval("kit.name") === "sunrise");
 });
 
-test("a double-click on the start page does not pick a picture", async w => {
-  withCatalog(w);
-  clickOf(w, by(w, "chooseStart"), 1);
-  await until(() => cards(w).length > 0);
+test("a double-click on the way to the catalog does not pick a picture", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  clickOf(w, by(w, "choose"), 1);
   clickOf(w, card(w, "sunrise"), 2);
   await pause(100);
-  equal([w.eval("kit"), shown(by(w, "catalog"))], [null, true]);
+  equal([w.eval("kit.name"), shown(by(w, "catalog"))], ["one", true]);
 });
 
 test("a double-click on one button counts twice", async w => {
@@ -401,30 +412,23 @@ test("a double-click on the text of the check box counts twice", async w => {
 });
 
 test("a missing catalog can be tried again", async w => {
-  withCatalog(w, { missing: ["catalog/catalog.en.json"] });
-  by(w, "choose").click();
   await until(() => text(w, "catalogMessage").startsWith("The catalog could not be loaded:"));
   withCatalog(w);
   [...by(w, "catalogMessage").querySelectorAll("button")].find(b => b.textContent === "Try again").click();
   await until(() => cards(w).length === 5);
   equal(shown(by(w, "catalogMessage")), false);
-});
+}, NOTHING);
 
 test("a page from disk explains itself", async w => {
+  await until(() => by(w, "catalogMessage").querySelector("button"));
   const asked = withCatalog(w);
   w.onDisk = () => true;
-  by(w, "choose").click();
-  await until(() => by(w, "catalogMessage").querySelector("a"));
+  w.openCatalog();
   equal(by(w, "catalogMessage").querySelector("a").href, "https://rostsh.github.io/paint-by-numbers-web/");
-  equal(asked.length, 0);
-});
+  equal([by(w, "catalogMessage").querySelector("button").textContent, asked.length], ["Open kit...", 0]);
+}, NOTHING);
 
 test("closing returns to the painting", async w => {
-  withCatalog(w);
-  by(w, "choose").click();
-  equal(text(w, "closeCatalog"), "Close catalog");
-  press(w, w.document.body, "Escape");
-  equal(shown(by(w, "catalog")), false);
   await openText(w, twoRegionKit(), "one.json");
   by(w, "zoomIn").click();
   const before = w.eval("({ ...view })");
@@ -556,20 +560,19 @@ test("the view is remembered", async w => {
   await openedCatalog(w);
   by(w, "viewTable").click();
   const next = await freshPage();
-  withCatalog(next);
-  by(next, "choose").click();
   await until(() => rows(next).length === 5);
   equal([shown(by(next, "gallery")), shown(by(next, "table"))], [false, true]);
 });
 
 test("blocked storage is no obstacle", async w => {
-  Object.defineProperty(w, "localStorage", { get() { throw new Error("blocked"); } });
+  block(w);
   await openedCatalog(w);
   by(w, "viewTable").click();
   equal(shown(by(w, "table")), true);
 });
 
 test("a row picks once", async w => {
+  block(w);
   await openText(w, twoRegionKit(), "one.json");
   paintLeft(w);
   const asked = await openedCatalog(w);
@@ -588,6 +591,7 @@ test("Escape clears the search first", async w => {
   set(w, "findText", "rye");
   press(w, by(w, "findText"), "Escape");
   equal([by(w, "findText").value, cards(w).length, shown(by(w, "catalog"))], ["", 5, true]);
+  w.eval("kit = {}");      // something to go back to
   press(w, by(w, "findText"), "Escape");
   equal(shown(by(w, "catalog")), false);
 });
@@ -649,7 +653,7 @@ test("the page words the reasons for a failure itself", async w => {
   await openText(w, '{"format":"paint-kit","version":9}', "new.json");
   equal(text(w, "status"), "Could not open new.json: kit version 9 is not supported, only 2 and 3");
   w.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
-  by(w, "choose").click();
+  w.eval("catalog = namesLanguage = null, openCatalog()");
   await until(() => text(w, "catalogMessage").startsWith("The catalog could not be loaded"));
   equal(text(w, "catalogMessage"), "The catalog could not be loaded: there is no connection to the server. Try again");
 });
@@ -680,7 +684,7 @@ test("the language is remembered", async w => {
 });
 
 test("a switch works with blocked storage", async w => {
-  Object.defineProperty(w, "localStorage", { get() { throw new Error("blocked"); } });
+  block(w);
   equal(w.remembered("language"), null);
   choose(w, "es");
   equal(text(w, "choose"), "Elegir un cuadro...");
@@ -709,17 +713,18 @@ test("a reason inside a message changes too", async w => {
 });
 
 test("a page from disk explains itself in every language", async w => {
+  await until(() => by(w, "catalogMessage").querySelector("button"));
   const asked = withCatalog(w);
   w.onDisk = () => true;
-  by(w, "choose").click();
+  w.openCatalog();
   choose(w, "ru");
   starts(text(w, "catalogMessage"), "Каталог работает только на сайте");
   equal([by(w, "catalogMessage").querySelector("a").textContent, asked], ["Открыть сайт", []]);
-});
+}, NOTHING);
 
 // The words on the page that do not come from the table, apart from names out of kits and catalogs.
 function strayWords(w) {
-  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "one.json", ...pictures.flatMap(p => [p.name, p.artist])]);
+  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "one.json", "Rye, Ivan Shishkin", ...pictures.flatMap(p => [p.name, p.artist])]);
   const seen = [w.document.title];
   for (const element of w.document.querySelectorAll("body, body *:not(script)")) {
     for (const node of element.childNodes) if (node.nodeType === 3) seen.push(node.data);
@@ -732,20 +737,30 @@ function strayWords(w) {
   });
 }
 
-test("every word comes from the table", async w => {
+// Checks a state of the page in a language whose texts stand in white brackets.
+function checkWords(w, state, write = () => {}) {
   w.eval('LANGUAGES.xx = "xx"; for (const texts of Object.values(TEXTS)) texts.xx = `\u27e6${[texts.en].flat().at(-1)}\u27e7`');
-  const check = (state, write = () => {}) => { w.setLanguage("xx"); write(); equal([state, strayWords(w)], [state, []]); w.setLanguage("en"); };
-  check("start page");
-  withCatalog(w, { missing: ["catalog/catalog.en.json", "catalog/catalog.xx.json"] });
-  by(w, "choose").click();
+  w.setLanguage("xx");
+  write();
+  equal([state, strayWords(w)], [state, []]);
+  w.setLanguage("en");
+}
+
+test("without a catalog, every word comes from the table", async w => {
   await until(() => by(w, "catalogMessage").querySelector("button"));
-  check("no catalog");
-  by(w, "closeCatalog").click();
-  await openedCatalog(w);
+  checkWords(w, "no catalog");
+}, { missing: ["catalog/catalog.en.json", "catalog/catalog.xx.json"] });
+
+test("every word comes from the table", async w => {
+  const check = (state, write) => checkWords(w, state, write);
+  await picked(w, "rye-24");
+  paintLeft(w);
+  by(w, "choose").click();
   check("gallery");
   by(w, "viewTable").click();
   set(w, "findText", "picasso");
   check("table without a match");
+  block(w);
   await openText(w, twoRegionKit(), "one.json");
   paintLeft(w);
   w.eval('kit.regions[1].kind = "grey"');      // so that paint 2 is only for grey areas
@@ -792,7 +807,7 @@ function size(w, width, height) {
   w.frameElement.width = width;
   w.frameElement.height = height;
 }
-const TOOLS = ["zoomOut", "zoomIn", "fit", "highlight", "fillColour", "preview"];
+const TOOLS = ["undo", "zoomOut", "zoomIn", "fit", "highlight", "fillColour", "preview"];
 const rect = (w, selector) => w.document.querySelector(selector).getBoundingClientRect();
 function manyPaints() {
   const data = JSON.parse(twoRegionKit());
@@ -863,7 +878,7 @@ test("the menu holds what is needed less often", async w => {
   await openText(w, twoRegionKit(), "one.json");
   equal(shown(by(w, "open")), false);
   by(w, "menuButton").click();
-  equal(["chooseMenu", "open", "save", "print", "fillPicture", "language"].map(id => shown(by(w, id))), [false, true, true, true, true, true]);
+  equal(["chooseMenu", "open", "save", "print", "fillPicture", "startOver", "language"].map(id => shown(by(w, id))), [false, ...Array(6).fill(true)]);
   equal([by(w, "save").disabled, shown(by(w, "saveNote"))], [true, true]);
   by(w, "fillPicture").click();
   equal([shown(by(w, "open")), text(w, "status")], [false, "Filled 2 regions."]);
@@ -917,6 +932,168 @@ test("a message survives the movement of the mouse", async w => {
   equal(text(w, "hover"), "");
   move("pointermove", "touch");
   equal(text(w, "hover"), "");
+});
+
+// ---------------------------------------------------------------- saved progress
+
+const picked = async (w, id) => { card(w, id).click(); await until(() => w.eval("kit?.id") === id); };
+const reopened = async answers => { const w = await freshPage(answers); await until(() => w.eval("kit")); return w; };
+const placeOf = w => w.eval("[view.scale, (canvas.clientWidth / 2 - view.x) / view.scale, (canvas.clientHeight / 2 - view.y) / view.scale]");
+
+test("the last painting reopens as it was left", async w => {
+  await picked(w, "rye-24");
+  paintLeft(w);
+  w.eval("select(kit.paints[1])");
+  w.zoom(3, 200, 150);
+  const place = placeOf(w);
+  await pause(200);      // the view is stored when it comes to rest
+  const next = await reopened();
+  equal([next.eval("kit.name"), text(next, "fileName"), shown(by(next, "catalog"))], ["rye-24", "Rye, Ivan Shishkin", false]);
+  equal([painted(next), next.eval("selected.number"), text(next, "progress")], [[true, false], 2, "1 of 2 regions painted"]);
+  near(placeOf(next), place);
+});
+
+test("a fitted painting reopens fitted, whatever the window", async w => {
+  await picked(w, "rye-24");
+  const next = await reopened();
+  size(next, ...SIZES.phone);
+  await until(() => next.eval("Math.abs(view.scale - fitScale()) < 1e-6 && canvas.clientWidth === 390"));
+});
+
+test("an own kit reopens too", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  paintLeft(w);
+  let own;
+  for (let i = 0; i < 50 && own?.name !== "one.json"; i++) { await pause(20); own = await w.eval("keptKit()"); }
+  const next = await reopened();
+  equal([next.eval("kit.name"), text(next, "fileName"), painted(next)], ["one", "one.json", [true, false]]);
+});
+
+test("every picture keeps its own progress, and nothing is asked", async w => {
+  await picked(w, "rye-24");
+  paintLeft(w);
+  by(w, "choose").click();
+  await picked(w, "sunrise");
+  equal([painted(w), by(w, "ask").open], [[false, false], false]);
+  equal(await openText(w, twoRegionKit(), "own.json"), true);
+  w.eval("selected = kit.paints[1], paint(kit.regions[1])");
+  by(w, "choose").click();
+  await picked(w, "rye-24");
+  equal(painted(w), [true, false]);
+  await openText(w, twoRegionKit(), "renamed.json");      // the same kit under another name
+  equal(painted(w), [false, true]);
+});
+
+test("a kit that has changed starts afresh", async w => {
+  await picked(w, "rye-24");
+  paintLeft(w);
+  const next = await reopened({ kit: twoRegionKit().replace("Blue", "Navy") });
+  equal([painted(next), text(next, "status")], [[false, false], "This picture has changed since you painted it, so it starts afresh."]);
+  equal(painted(await reopened({ kit: twoRegionKit().replace("Blue", "Navy") })), [false, false]);
+});
+
+test("damaged progress does no harm", async w => {
+  for (const damaged of ["{", "null", "7", '{"check":"x"}']) {
+    localStorage.setItem("painting:rye-24", damaged);
+    localStorage.setItem("last-painting", "rye-24");
+    const next = await reopened();
+    equal([damaged, painted(next), next.failures], [damaged, [false, false], []]);
+  }
+});
+
+test("without its last painting the page starts with the catalog", async w => {
+  await picked(w, "rye-24");
+  let next = await freshPage({ list: pictures.filter(p => p.id !== "rye-24") });
+  await until(() => shown(by(next, "catalog")) && cards(next).length === 4);
+  next = await freshPage({ missing: [kitAddress("rye-24")] });
+  await until(() => shown(by(next, "catalog")) && cards(next).length === 5);
+  starts(text(next, "status"), "Could not open Rye (24 paints):");
+  localStorage.setItem("last-painting", "own:unknown");
+  next = await freshPage();
+  await until(() => shown(by(next, "catalog")) && cards(next).length === 5);
+});
+
+test("whoever asks for the catalog during the start gets it", async w => {
+  await picked(w, "rye-24");
+  const rye = later(), next = await freshPage({ slow: { [kitAddress("rye-24")]: rye.promise } });
+  await until(() => text(next, "status").startsWith("Loading"));
+  by(next, "choose").click();
+  rye.arrive();
+  await pause(100);
+  equal([next.eval("kit"), shown(by(next, "catalog"))], [null, true]);
+});
+
+test("the catalog marks the pictures that are begun", async w => {
+  await picked(w, "rye-24");
+  paintLeft(w);
+  by(w, "choose").click();
+  const marks = () => [...w.document.querySelectorAll("#gallery .begun")].map(mark => [mark.closest(".card").dataset.id, mark.textContent]);
+  equal(marks(), [["rye-24", "1 of 2 painted"]]);
+  equal(w.document.querySelectorAll("#table .begun").length, 1);
+  by(w, "closeCatalog").click();
+  by(w, "undo").click();
+  by(w, "choose").click();
+  equal(marks(), []);
+});
+
+test("picking the open picture goes back to it", async w => {
+  await picked(w, "rye-24");
+  paintLeft(w);
+  by(w, "choose").click();
+  card(w, "rye-24").click();
+  await until(() => !shown(by(w, "catalog")));
+  equal([painted(w), by(w, "undo").disabled, w.asked.length], [[true, false], false, 2]);
+});
+
+test("the page says when it cannot store anything", async w => {
+  block(w);
+  await openText(w, twoRegionKit(), "one.json");
+  equal(text(w, "status"), "This browser does not let the page save your painting. It is lost when the page closes.");
+});
+
+// ---------------------------------------------------------------- undo
+
+test("undo takes back every kind of step", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  equal([by(w, "undo").disabled, by(w, "startOver").disabled], [true, true]);
+  paintLeft(w);
+  by(w, "fillPicture").click();
+  by(w, "startOver").click();
+  equal([painted(w), text(w, "status"), by(w, "startOver").disabled], [[false, false], "The painting starts over. Undo brings it back.", true]);
+  by(w, "undo").click();
+  equal([painted(w), text(w, "status"), text(w, "progress")], [[true, true], "Last step undone.", "2 of 2 regions painted"]);
+  by(w, "undo").click();
+  equal(painted(w), [true, false]);
+  by(w, "undo").click();
+  equal([painted(w), by(w, "undo").disabled, w.eval("kit.paints.map(p => p.done)")], [[false, false], true, [0, 0]]);
+  w.eval("select(kit.paints[1])");
+  by(w, "fillColour").click();
+  equal(painted(w), [false, true]);
+  by(w, "undo").click();
+  equal([painted(w), painted(await reopened())], [[false, false], [false, false]]);
+});
+
+test("Ctrl+Z undoes, but only at the painting", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  const undo = (key, code) => w.document.body.dispatchEvent(new w.KeyboardEvent("keydown", { key, code, ctrlKey: true, bubbles: true, cancelable: true }));
+  paintLeft(w);
+  by(w, "choose").click();
+  undo("z", "KeyZ");
+  by(w, "closeCatalog").click();
+  equal(painted(w), [true, false]);
+  undo("я", "KeyZ");      // the same key with a Russian keyboard
+  equal(painted(w), [false, false]);
+});
+
+test("the preview shows the present painting after an undo", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  by(w, "preview").click();
+  const colourAt = x => { w.draw(); return [...w.eval(`ctx.getImageData(Math.round((view.x + ${x} * view.scale) * devicePixelRatio), Math.round((view.y + 50 * view.scale) * devicePixelRatio), 1, 1).data`)].slice(0, 3); };
+  paintLeft(w);
+  equal([colourAt(50), colourAt(150)], [[255, 0, 0], [255, 255, 255]]);
+  by(w, "undo").click();
+  w.eval("selected = kit.paints[1], paint(kit.regions[1])");      // again one region, but another one
+  equal([colourAt(50), colourAt(150)], [[255, 255, 255], [0, 0, 255]]);
 });
 
 // ---------------------------------------------------------------- fingers and the mouse
@@ -1092,13 +1269,10 @@ test("the catalog fits a phone", async w => {
 // ---------------------------------------------------------------- names in the chosen language
 
 test("the catalog comes in the chosen language", async w => {
-  const asked = withCatalog(w);
-  choose(w, "ru");
-  await pause(50);
-  equal(asked, []);
-  by(w, "choose").click();
-  await until(() => cards(w).length === 5);
-  equal([nameOn(w, "rye-24"), asked], ["Рожь", [namesAddress("ru")]]);
+  localStorage.setItem("language", "ru");
+  const next = await freshPage();
+  await until(() => cards(next).length === 5);
+  equal([nameOn(next, "rye-24"), next.asked], ["Рожь", [namesAddress("ru")]]);
 });
 
 test("a switch brings new names, a new order and empty text filters", async w => {
@@ -1120,6 +1294,7 @@ test("the open picture and the question change their names", async w => {
   await openedCatalog(w);
   card(w, "rye-24").click();
   await until(() => w.eval("kit"));
+  block(w);
   paintLeft(w);
   const ru = later();
   withCatalog(w, { slow: { [namesAddress("ru")]: ru.promise } });
@@ -1178,14 +1353,12 @@ test("names that cannot be loaded", async w => {
   await until(() => text(w, "status") === "Не удалось загрузить названия на этом языке: сервер вернул ошибку 404.");
   equal([nameOn(w, "rye-24"), text(w, "count"), by(w, "findText").value], ["Rye", "2 картины", "rye"]);
   withCatalog(w);
-  by(w, "closeCatalog").click();
-  by(w, "choose").click();
+  w.openCatalog();
   await until(() => nameOn(w, "rye-24") === "Рожь");
 });
 
 test("a second try that succeeds clears the message", async w => {
-  await openedCatalog(w);
-  by(w, "closeCatalog").click();
+  await openText(w, twoRegionKit(), "one.json");
   withCatalog(w, { missing: [namesAddress("ru")] });
   choose(w, "ru");
   await until(() => text(w, "status").startsWith("Не удалось загрузить названия"));
@@ -1209,7 +1382,7 @@ test("a late failure of another language says nothing", async w => {
 test("a switch during the first loading", async w => {
   const en = later();
   withCatalog(w, { slow: { [namesAddress("en")]: en.promise }, missing: [namesAddress("ru")] });
-  by(w, "choose").click();
+  w.eval("catalog = namesLanguage = null, $('gallery').replaceChildren(), openCatalog()");
   equal(text(w, "catalogMessage"), "Loading the catalog...");
   choose(w, "ru");
   await until(() => by(w, "catalogMessage").querySelector("button"));
