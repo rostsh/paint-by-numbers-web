@@ -51,6 +51,7 @@ async function runAll() {
   for (const { name, body } of tests) {
     try {
       localStorage.clear();
+      localStorage.setItem("language", "en");      // whatever the browser speaks
       const w = await freshPage();
       await Promise.race([body(w), pause(5000).then(() => { throw new Error("not finished after 5 seconds"); })]);
       if (w.failures.length) throw new Error(`the page reported: ${w.failures.join("; ")}`);
@@ -587,6 +588,58 @@ test("in a narrow window the number of pictures stays beside the view buttons", 
     equal([width, count.bottom > view.top && count.top < view.bottom], [width, true]);
     equal([width, Math.round(by(w, "filters").getBoundingClientRect().right - view.right)], [width, 20]);
   }
+});
+
+// ---------------------------------------------------------------- the texts
+
+test("every text has every language, with the same places to fill in", async w => {
+  const { TEXTS, codes } = w.eval("({ TEXTS, codes: Object.keys(LANGUAGES) })");
+  const forms = { en: 2, ru: 3, es: 2 }, places = text => [...new Set(text.match(/\{\w+\}/g) || [])].sort();
+  equal(codes, Object.keys(forms));
+  for (const [key, texts] of Object.entries(TEXTS)) {
+    equal([key, Object.keys(texts)], [key, codes]);
+    const expected = places([texts.en].flat()[0]);
+    for (const code of codes) {
+      const all = [texts[code]].flat();
+      if (Array.isArray(texts[code])) equal([key, code, all.length], [key, code, forms[code]]);
+      for (const one of all) equal([key, code, places(one), one.trim() === one && one !== ""], [key, code, expected, true]);
+    }
+  }
+});
+
+test("the forms of a number", async w => {
+  const counts = (code, numbers) => (w.eval(`language = "${code}"`), numbers.map(count => w.t("pictureCount", { count })));
+  equal(counts("ru", [0, 1, 2, 5, 11, 12, 21, 22, 101, 111]), ["0 картин", "1 картина", "2 картины", "5 картин", "11 картин",
+    "12 картин", "21 картина", "22 картины", "101 картина", "111 картин"]);
+  equal(w.eval('language = "ru", t("progress", { done: 5, total: 21 })'), "Закрашено 5 из 21 участка");
+  equal(counts("es", [1, 2, 1000000]), ["1 cuadro", "2 cuadros", "1000000 cuadros"]);
+  equal(counts("en", [0, 1, 2]), ["0 pictures", "1 picture", "2 pictures"]);
+});
+
+test("a name with braces or marks shows as written", async w => {
+  const name = "{reason} $& <b>{title}</b>.json";
+  await openText(w, "{}", name);
+  equal(text(w, "status"), `Could not open ${name}: this is not a kit file`);
+});
+
+test("one region and one paint", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  by(w, "palette").querySelector("button").click();
+  by(w, "fillColour").click();
+  equal(text(w, "status"), "Filled 1 region.");
+  await openedCatalog(w, { list: [picture("ink", "Ink", "", "drawing", 1, "easy", 10)] });
+  if (!card(w, "ink").textContent.includes("1 paint" + "Easy")) throw new Error(card(w, "ink").textContent);
+});
+
+test("the page words the reasons for a failure itself", async w => {
+  await openText(w, '{"format":', "cut.json");
+  equal(text(w, "status"), "Could not open cut.json: the file cannot be read");
+  await openText(w, '{"format":"paint-kit","version":9}', "new.json");
+  equal(text(w, "status"), "Could not open new.json: kit version 9 is not supported, only 2 and 3");
+  w.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  by(w, "choose").click();
+  await until(() => text(w, "catalogMessage").startsWith("The catalog could not be loaded"));
+  equal(text(w, "catalogMessage"), "The catalog could not be loaded: there is no connection to the server. Try again");
 });
 
 runAll();

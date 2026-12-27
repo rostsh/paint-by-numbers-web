@@ -120,74 +120,76 @@
 </style>
 </head>
 <body>
+<!-- The words are in the table TEXTS below. An element names its entry: data-text for its content, data-hint for the
+     title, data-label for the aria-label, data-placeholder for the placeholder. -->
 <header>
-  <button id="choose">Choose a picture...</button>
-  <button id="open">Open kit...</button>
-  <button id="save" class="tool" title="Available once everything except the grey areas is painted" disabled>Save picture</button>
-  <button id="print" class="tool" title="Prints the template and the paint recipes, one page each" disabled>Print instructions</button>
-  <label class="tool"><input id="swatches" type="checkbox" checked> with colour swatches</label>
+  <button id="choose" data-text="choose"></button>
+  <button id="open" data-text="open"></button>
+  <button id="save" class="tool" data-text="save" data-hint="saveHint" disabled></button>
+  <button id="print" class="tool" data-text="print" data-hint="printHint" disabled></button>
+  <label class="tool"><input id="swatches" type="checkbox" checked> <span data-text="swatches"></span></label>
   <input id="file" type="file" accept=".json" hidden>
   <span id="fileName"></span>
-  <button id="preview" class="toggle tool" aria-pressed="false" title="Shows only the colours, without lines and numbers" disabled>Preview</button>
-  <button id="zoomOut" class="tool" aria-label="Zoom out" disabled>&minus;</button>
+  <button id="preview" class="toggle tool" aria-pressed="false" data-text="preview" data-hint="previewHint" disabled></button>
+  <button id="zoomOut" class="tool" data-label="zoomOut" disabled>&minus;</button>
   <span id="zoomText" class="tool"></span>
-  <button id="zoomIn" class="tool" aria-label="Zoom in" disabled>+</button>
-  <button id="fit" class="tool" disabled>Fit</button>
-  <button id="closeCatalog" hidden></button>
+  <button id="zoomIn" class="tool" data-label="zoomIn" disabled>+</button>
+  <button id="fit" class="tool" data-text="fit" disabled></button>
+  <button id="closeCatalog" data-text="closeCatalog" hidden></button>
 </header>
 
 <div id="surface">
   <canvas id="canvas"></canvas>
   <div id="empty">
-    Pick a picture from the catalog, or open a kit file from your computer.
-    <div><button id="chooseStart" class="primary">Choose a picture...</button><button id="openStart">Open kit...</button></div>
+    <span data-text="start"></span>
+    <div><button id="chooseStart" class="primary" data-text="choose"></button><button id="openStart" data-text="open"></button></div>
   </div>
 </div>
 
 <aside>
   <div id="current">
-    <p id="recipe">No colour selected.</p>
+    <p id="recipe" data-text="noColour"></p>
     <div id="actions">
-      <button id="fillColour" disabled>Fill colour</button>
-      <button id="highlight" class="toggle" aria-pressed="false" disabled>Highlight</button>
-      <button id="fillPicture" disabled>Fill entire picture</button>
+      <button id="fillColour" data-text="fillColour" disabled></button>
+      <button id="highlight" class="toggle" aria-pressed="false" data-text="highlight" disabled></button>
+      <button id="fillPicture" data-text="fillPicture" disabled></button>
     </div>
   </div>
   <div id="palette"></div>
 </aside>
 
-<section id="catalog" aria-label="Catalog" tabindex="-1" hidden>
+<section id="catalog" data-label="catalog" tabindex="-1" hidden>
   <div id="filters" hidden>
-    <input id="findText" type="search" placeholder="Find a name or artist" aria-label="Find a name or artist">
-    <select id="findArtist" aria-label="Artist"></select>
-    <select id="findKind" aria-label="Kind"></select>
-    <select id="findComplexity" aria-label="Complexity"></select>
-    <select id="orderBy" aria-label="Order">
-      <option value="score">By complexity</option>
-      <option value="paints">By number of paints</option>
-      <option value="name">By name</option>
-      <option value="artist">By artist</option>
-      <option value="kind">By kind</option>
+    <input id="findText" type="search" data-placeholder="find" data-label="find">
+    <select id="findArtist" data-label="artist"></select>
+    <select id="findKind" data-label="kind"></select>
+    <select id="findComplexity" data-label="complexity"></select>
+    <select id="orderBy" data-label="order">
+      <option value="score" data-text="byScore"></option>
+      <option value="paints" data-text="byPaints"></option>
+      <option value="name" data-text="byName"></option>
+      <option value="artist" data-text="byArtist"></option>
+      <option value="kind" data-text="byKind"></option>
     </select>
     <div class="view">
       <span id="count" role="status"></span>
-      <div class="switch" role="group" aria-label="View">
-        <button id="viewGallery" class="toggle">Gallery</button><button id="viewTable" class="toggle">Table</button>
+      <div class="switch" role="group" data-label="view">
+        <button id="viewGallery" class="toggle" data-text="gallery"></button><button id="viewTable" class="toggle" data-text="table"></button>
       </div>
     </div>
   </div>
   <div id="catalogMessage" hidden></div>
-  <div id="noMatch" hidden>No pictures match these filters. <button id="clearFilters">Clear filters</button></div>
+  <div id="noMatch" hidden><span data-text="noMatch"></span> <button id="clearFilters" data-text="clearFilters"></button></div>
   <div id="gallery"></div>
   <div id="table" hidden>
     <table>
       <thead><tr>
         <th></th>
-        <th><button data-by="name">Name</button></th>
-        <th><button data-by="artist">Artist</button></th>
-        <th><button data-by="kind">Kind</button></th>
-        <th><button data-by="paints">Paints</button></th>
-        <th><button data-by="score">Complexity</button></th>
+        <th><button data-by="name" data-text="name"></button></th>
+        <th><button data-by="artist" data-text="artist"></button></th>
+        <th><button data-by="kind" data-text="kind"></button></th>
+        <th><button data-by="paints" data-text="paints"></button></th>
+        <th><button data-by="score" data-text="complexity"></button></th>
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -198,14 +200,14 @@
 
 <dialog id="ask" aria-labelledby="askText">
   <p id="askText"></p>
-  <div><button id="keep" autofocus>Keep painting</button><button id="replace">Open the new picture</button></div>
+  <div><button id="keep" data-text="keep" autofocus></button><button id="replace" data-text="replace"></button></div>
 </dialog>
 
 <div id="sheet" aria-hidden="true">
   <div id="templatePage"><img id="template" alt=""></div>
   <div id="recipes">
-    <h1>Paint recipes</h1>
-    <p>The figures in a recipe are parts: 3 Burnt Umber + 1 Titanium White means three parts to one.</p>
+    <h1 data-text="recipesTitle"></h1>
+    <p data-text="recipesNote"></p>
     <ul id="recipeList"></ul>
   </div>
 </div>
@@ -226,6 +228,253 @@ let blink = null;                    // { region, on }
 let blinkTimer = 0;
 let view = { scale: 1, x: 0, y: 0 }; // screen = picture * scale + (x, y), in CSS pixels
 let fitted = true;                   // keep fitting while the window changes size
+
+// ---------------------------------------------------------------- the texts
+
+const LANGUAGES = { en: "English", ru: "Русский", es: "Español" };
+
+// Everything the page says. It fills in the words in braces, which stay as they are in every language. A text
+// that depends on a number is a list of forms: one, few, many in Russian (1, 2, 5), otherwise one and other.
+const TEXTS = {
+  // header
+  pageTitle: { en: "Paint by numbers - trial", ru: "Картины по номерам — пробная версия", es: "Pintar por números - versión de prueba" },
+  choose: { en: "Choose a picture...", ru: "Выбрать картину...", es: "Elegir un cuadro..." },
+  open: { en: "Open kit...", ru: "Открыть набор...", es: "Abrir kit..." },
+  save: { en: "Save picture", ru: "Сохранить картину", es: "Guardar imagen" },
+  saveHint: {
+    en: "Available once everything except the grey areas is painted",
+    ru: "Доступно, когда закрашено всё, кроме серых участков",
+    es: "Disponible cuando esté pintado todo menos las zonas grises",
+  },
+  print: { en: "Print instructions", ru: "Распечатать схему", es: "Imprimir instrucciones" },
+  printHint: {
+    en: "Prints the template and the paint recipes, one page each",
+    ru: "Печатает две страницы: схему с номерами и рецепты красок",
+    es: "Imprime la plantilla en una página y las recetas de los colores en otra",
+  },
+  swatches: { en: "with colour swatches", ru: "с образцами цветов", es: "con muestras de color" },
+  preview: { en: "Preview", ru: "Просмотр", es: "Vista previa" },
+  previewHint: {
+    en: "Shows only the colours, without lines and numbers",
+    ru: "Показывает только цвета, без линий и номеров",
+    es: "Muestra solo los colores, sin líneas ni números",
+  },
+  zoomOut: { en: "Zoom out", ru: "Уменьшить", es: "Reducir" },
+  zoomIn: { en: "Zoom in", ru: "Увеличить", es: "Ampliar" },
+  fit: { en: "Fit", ru: "Вписать", es: "Ajustar" },
+  back: { en: "Back to painting", ru: "Вернуться к картине", es: "Volver al cuadro" },
+  closeCatalog: { en: "Close catalog", ru: "Закрыть каталог", es: "Cerrar catálogo" },
+  language: { en: "Language", ru: "Язык", es: "Idioma" },
+  // start page and side panel
+  start: {
+    en: "Pick a picture from the catalog, or open a kit file from your computer.",
+    ru: "Выберите картину в каталоге или откройте файл набора со своего компьютера.",
+    es: "Elige un cuadro del catálogo o abre un kit guardado en tu equipo.",
+  },
+  noColour: { en: "No colour selected.", ru: "Цвет не выбран.", es: "Ningún color seleccionado." },
+  fillColour: { en: "Fill colour", ru: "Закрасить цветом", es: "Rellenar color" },
+  highlight: { en: "Highlight", ru: "Подсветить", es: "Resaltar" },
+  fillPicture: { en: "Fill entire picture", ru: "Закрасить всю картину", es: "Rellenar todo el cuadro" },
+  left: { en: "{count} left", ru: "ещё {count}", es: ["falta {count}", "faltan {count}"] },
+  done: { en: "done", ru: "готово", es: "listo" },
+  // catalog
+  catalog: { en: "Catalog", ru: "Каталог", es: "Catálogo" },
+  find: { en: "Find a name or artist", ru: "Название или автор", es: "Buscar título o artista" },
+  name: { en: "Name", ru: "Название", es: "Título" },
+  artist: { en: "Artist", ru: "Автор", es: "Artista" },
+  kind: { en: "Kind", ru: "Тип", es: "Tipo" },
+  paints: { en: "Paints", ru: "Краски", es: "Colores" },
+  complexity: { en: "Complexity", ru: "Сложность", es: "Dificultad" },
+  order: { en: "Order", ru: "Порядок", es: "Orden" },
+  byScore: { en: "By complexity", ru: "По сложности", es: "Por dificultad" },
+  byPaints: { en: "By number of paints", ru: "По числу красок", es: "Por número de colores" },
+  byName: { en: "By name", ru: "По названию", es: "Por título" },
+  byArtist: { en: "By artist", ru: "По автору", es: "Por artista" },
+  byKind: { en: "By kind", ru: "По типу", es: "Por tipo" },
+  view: { en: "View", ru: "Вид", es: "Vista" },
+  gallery: { en: "Gallery", ru: "Галерея", es: "Galería" },
+  table: { en: "Table", ru: "Таблица", es: "Tabla" },
+  anyArtist: { en: "Any artist", ru: "Все авторы", es: "Todos los artistas" },
+  noArtist: { en: "No artist given", ru: "Автор не указан", es: "Sin artista indicado" },
+  anyKind: { en: "Any kind", ru: "Все типы", es: "Todos los tipos" },
+  anyComplexity: { en: "Any complexity", ru: "Любая сложность", es: "Cualquier dificultad" },
+  painting: { en: "Painting", ru: "Живопись", es: "Pintura" },
+  drawing: { en: "Drawing", ru: "Рисунок", es: "Dibujo" },
+  photograph: { en: "Photograph", ru: "Фотография", es: "Fotografía" },
+  easy: { en: "Easy", ru: "Легко", es: "Fácil" },
+  medium: { en: "Medium", ru: "Средне", es: "Media" },
+  hard: { en: "Hard", ru: "Сложно", es: "Difícil" },
+  pictureCount: {
+    en: ["{count} picture", "{count} pictures"],
+    ru: ["{count} картина", "{count} картины", "{count} картин"],
+    es: ["{count} cuadro", "{count} cuadros"],
+  },
+  paintCount: {
+    en: ["{count} paint", "{count} paints"],
+    ru: ["{count} краска", "{count} краски", "{count} красок"],
+    es: ["{count} color", "{count} colores"],
+  },
+  noMatch: { en: "No pictures match these filters.", ru: "Нет картин, подходящих под эти фильтры.", es: "Ningún cuadro coincide con estos filtros." },
+  clearFilters: { en: "Clear filters", ru: "Сбросить фильтры", es: "Quitar filtros" },
+  loadingCatalog: { en: "Loading the catalog...", ru: "Каталог загружается...", es: "Cargando el catálogo..." },
+  catalogFailed: {
+    en: "The catalog could not be loaded: {reason}.",
+    ru: "Не удалось загрузить каталог: {reason}.",
+    es: "No se pudo cargar el catálogo: {reason}.",
+  },
+  tryAgain: { en: "Try again", ru: "Попробовать снова", es: "Reintentar" },
+  namesFailed: {
+    en: "The names could not be loaded in this language: {reason}.",
+    ru: "Не удалось загрузить названия на этом языке: {reason}.",
+    es: "No se pudieron cargar los títulos en este idioma: {reason}.",
+  },
+  fromDisk: {
+    en: "The catalog works only on the web page, because a browser does not let a page opened from disk read the files beside it.",
+    ru: "Каталог работает только на сайте: браузер не позволяет странице, открытой с диска, читать соседние файлы.",
+    es: "El catálogo solo funciona en la página web, porque el navegador no permite que una página abierta desde el disco lea otros archivos de la misma carpeta.",
+  },
+  openSite: { en: "Open the web page", ru: "Открыть сайт", es: "Abrir la página web" },
+  // opening a picture
+  ask: {
+    en: "You have painted {done} of {total} regions of \"{title}\". Opening \"{next}\" discards that.",
+    ru: ["Вы закрасили {done} из {total} участка картины «{title}». Если открыть картину «{next}», ваша работа пропадёт.", "Вы закрасили {done} из {total} участков картины «{title}». Если открыть картину «{next}», ваша работа пропадёт.", "Вы закрасили {done} из {total} участков картины «{title}». Если открыть картину «{next}», ваша работа пропадёт."],
+    es: "Has pintado {done} de las {total} zonas de «{title}». Si abres «{next}», perderás ese trabajo.",
+  },
+  keep: { en: "Keep painting", ru: "Продолжить раскрашивать", es: "Seguir pintando" },
+  replace: { en: "Open the new picture", ru: "Открыть новую картину", es: "Abrir el nuevo cuadro" },
+  titleWithPaints: {
+    en: ["{title} ({count} paint)", "{title} ({count} paints)"],
+    ru: ["{title} ({count} краска)", "{title} ({count} краски)", "{title} ({count} красок)"],
+    es: ["{title} ({count} color)", "{title} ({count} colores)"],
+  },
+  loading: { en: "Loading {title}...", ru: "Загружается «{title}»...", es: "Cargando «{title}»..." },
+  openFailed: { en: "Could not open {title}: {reason}", ru: "Не открывается «{title}»: {reason}", es: "No se pudo abrir «{title}»: {reason}" },
+  notAKit: { en: "this is not a kit file", ru: "это не файл набора", es: "no es un archivo de kit" },
+  kitVersion: {
+    en: "kit version {version} is not supported, only 2 and 3",
+    ru: "версия набора {version} не поддерживается, подходят только 2 и 3",
+    es: "la versión {version} del kit no es compatible; solo lo son la 2 y la 3",
+  },
+  serverAnswer: { en: "the server answered {status}", ru: "сервер вернул ошибку {status}", es: "el servidor respondió {status}" },
+  noConnection: { en: "there is no connection to the server", ru: "нет связи с сервером", es: "no hay conexión con el servidor" },
+  unreadable: { en: "the file cannot be read", ru: "файл не читается", es: "no se puede leer el archivo" },
+  catalogFormat: { en: "it has an unknown format", ru: "неизвестный формат", es: "el archivo tiene un formato desconocido" },
+  // messages in the bottom line
+  ready: {
+    en: "Pick a colour, then click a region. Zoom in to see the numbers of small regions.",
+    ru: "Выберите цвет и щёлкните по участку. Увеличьте картину, чтобы увидеть номера мелких участков.",
+    es: "Elige un color y haz clic en una zona. Amplía el cuadro para ver los números de las zonas pequeñas.",
+  },
+  progress: {
+    en: "{done} of {total} regions painted",
+    ru: ["Закрашено {done} из {total} участка", "Закрашено {done} из {total} участков", "Закрашено {done} из {total} участков"],
+    es: "{done} de {total} zonas pintadas",
+  },
+  hover: { en: "Paint {number}", ru: "Краска {number}", es: "Color {number}" },
+  hoverDone: { en: "Paint {number}, painted", ru: "Краска {number}, закрашено", es: "Color {number}, zona ya pintada" },
+  hoverGrey: { en: "Printed solid grey", ru: "Серый участок", es: "Zona impresa en gris" },
+  greyRegion: {
+    en: "This region is printed solid grey, so it needs no paint.",
+    ru: "Это серый участок, закрашивать его не нужно.",
+    es: "Esta zona está impresa en gris, así que no hace falta pintarla.",
+  },
+  pickFirst: { en: "Pick a colour in the palette first.", ru: "Сначала выберите цвет в палитре.", es: "Elige primero un color de la paleta." },
+  wrongColour: {
+    en: "Wrong colour: this region does not take paint {number}.",
+    ru: "Не тот цвет: краска {number} для этого участка не подходит.",
+    es: "Color equivocado: esta zona no lleva el color {number}.",
+  },
+  painted: { en: "Painted with {number}.", ru: "Закрашено краской {number}.", es: "Zona pintada con el color {number}." },
+  filled: {
+    en: ["Filled {count} region.", "Filled {count} regions."],
+    ru: ["Закрашен {count} участок.", "Закрашено {count} участка.", "Закрашено {count} участков."],
+    es: ["Se ha rellenado {count} zona.", "Se han rellenado {count} zonas."],
+  },
+  previewOn: {
+    en: "Preview of what is painted so far. Unpainted regions are white.",
+    ru: "Так картина выглядит сейчас. Незакрашенные участки белые.",
+    es: "Así se ve lo pintado hasta ahora. Las zonas sin pintar aparecen en blanco.",
+  },
+  saved: { en: "Download started: {name}", ru: "Скачивание началось: {name}", es: "Descarga iniciada: {name}" },
+  savedSmaller: {
+    en: "Download started: {name} ({width} x {height}, the largest size that can be saved)",
+    ru: "Скачивание началось: {name} ({width} x {height}, наибольший размер, который можно сохранить)",
+    es: "Descarga iniciada: {name} ({width} x {height}, el tamaño máximo que se puede guardar)",
+  },
+  saveFailed: {
+    en: "The browser could not create the picture.",
+    ru: "Браузер не смог создать изображение.",
+    es: "El navegador no pudo crear la imagen.",
+  },
+  tooSmall: {
+    en: ["{count} region is too small for a readable number on one page. Hover over a region here to see its number.", "{count} regions are too small for a readable number on one page. Hover over a region here to see its number."],
+    ru: ["{count} участок слишком мал для номера на распечатке. Чтобы узнать номер, наведите здесь указатель на участок.", "{count} участка слишком малы для номера на распечатке. Чтобы узнать номер, наведите здесь указатель на участок.", "{count} участков слишком малы для номера на распечатке. Чтобы узнать номер, наведите здесь указатель на участок."],
+    es: ["{count} zona es demasiado pequeña para llevar un número impreso. Pasa el cursor por una zona para verlo.", "{count} zonas son demasiado pequeñas para llevar un número impreso. Pasa el cursor por una zona para verlo."],
+  },
+  // printed sheet
+  recipesTitle: { en: "Paint recipes", ru: "Рецепты красок", es: "Recetas de los colores" },
+  recipesNote: {
+    en: "The figures in a recipe are parts: 3 Burnt Umber + 1 Titanium White means three parts to one.",
+    ru: "Числа в рецепте — это части: «3 Burnt Umber + 1 Titanium White» означает три части первой краски на одну часть второй.",
+    es: "Los números de una receta son partes: «3 Burnt Umber + 1 Titanium White» significa tres partes del primer color por una del segundo.",
+  },
+  unmixed: { en: "{pigment}, unmixed", ru: "{pigment}, без смешивания", es: "{pigment}, sin mezclar" },
+  onlyGrey: { en: "{recipe} (only for grey areas)", ru: "{recipe} (только для серых участков)", es: "{recipe} (solo para las zonas grises)" },
+};
+
+let language = "en";
+
+// The text in the current language. A value can be a function, called each time the text is written: that way
+// a name or a reason inside a message changes its language as well.
+function t(key, values = {}) {
+  let text = TEXTS[key][language];
+  if (Array.isArray(text)) {
+    const form = new Intl.PluralRules(language).select(values.total ?? values.count);
+    text = text[{ one: 0, few: 1 }[form] ?? text.length - 1];
+  }
+  return text.replace(/\{(\w+)\}/g, (_, name) => typeof values[name] === "function" ? values[name]() : values[name]);
+}
+
+// Why something failed, in the words of the page. Browsers give their reasons in English only.
+class Failure extends Error {
+  constructor(key, values) {
+    super(key);
+    Object.assign(this, { key, values });
+  }
+}
+
+function reasonOf(error) {
+  if (error instanceof Failure) return () => t(error.key, error.values);
+  console.warn(error);
+  return () => t("unreadable");
+}
+
+let message = null;      // { key, values } of the bottom line, to write it again in another language
+function say(key, values) {
+  message = key ? { key, values } : null;
+  showMessage();
+}
+
+function showMessage() {
+  const line = $("status");
+  line.textContent = message ? t(message.key, message.values) : "";
+  if (message) line.title = line.textContent; else line.removeAttribute("title");      // the line can be cut off
+}
+
+// Writes everything again. Only the printed recipes are left out, because each print writes them anew.
+function showTexts() {
+  document.documentElement.lang = language;
+  document.title = t("pageTitle");
+  for (const element of document.querySelectorAll("[data-text]")) element.textContent = t(element.dataset.text);
+  for (const element of document.querySelectorAll("[data-hint]")) element.title = t(element.dataset.hint);
+  for (const element of document.querySelectorAll("[data-label]")) element.setAttribute("aria-label", t(element.dataset.label));
+  for (const element of document.querySelectorAll("[data-placeholder]")) element.placeholder = t(element.dataset.placeholder);
+  showMessage();
+  showCatalogMessage();
+  showQuestion();
+  if (catalog) { offerChoices(); renderCatalog(); }
+  if (kit) { $("fileName").textContent = kit.heading(); refresh(); }
+}
 
 // ---------------------------------------------------------------- the kit file
 
@@ -330,8 +579,8 @@ function arcLine(arc) {
 
 function readKit(text) {
   const data = JSON.parse(text);
-  if (data.format !== "paint-kit") throw new Error("this is not a kit file");
-  if (data.version !== 2 && data.version !== 3) throw new Error(`kit version ${data.version} is not supported, only 2 and 3`);
+  if (data.format !== "paint-kit") throw new Failure("notAKit");
+  if (data.version !== 2 && data.version !== 3) throw new Failure("kitVersion", { version: data.version });
   if (data.version === 3) {      // arcs are whole-number steps from point to point
     data.arcs = data.arcs.map(arc => {
       for (let i = 2; i < arc.length; i++) arc[i] += arc[i - 2];
@@ -357,36 +606,41 @@ function readKit(text) {
 
 const countRegions = key => kit.paints.reduce((n, p) => n + p[key], 0);      // of "done" or "total"
 
+let question = null;      // the values of the question on the screen
+function showQuestion() { $("askText").textContent = question ? t("ask", question) : ""; }
+
 // Asks before a painting is replaced. While the question is open, any further request counts as a no.
 async function mayReplace(title) {
   const ask = $("ask");
   if (ask.open) return false;
   if (!kit || !countRegions("done")) return true;
-  $("askText").textContent = `You have painted ${countRegions("done")} of ${countRegions("total")} regions of "${kit.title}". `
-    + `Opening "${title}" discards that.`;
+  question = { done: countRegions("done"), total: countRegions("total"), title: kit.title, next: title };
+  showQuestion();
   ask.returnValue = "";      // stays empty when Escape closes the question
   opening++;      // a kit that is still loading must not replace the painting behind the question
   ask.showModal();
   await new Promise(done => ask.addEventListener("close", done, { once: true }));
+  question = null;
   if (ask.returnValue === "replace") return true;
   closeCatalog();
   return false;
 }
 
-// Every way to open a kit leads here. `title` names it in messages, `heading` stands in the header, `name` is
-// the start of the saved picture's file name, and `load` fetches the text. Returns whether the kit is on screen.
+// Every way to open a kit leads here. `title` names it in messages and `heading` stands in the header; both are
+// functions, because a picture is called differently in every language. `name` is the start of the saved picture's
+// file name, and `load` fetches the text. Returns whether the kit is on screen.
 let opening = 0;      // counts the requests: a kit that arrives after a later request is dropped
 async function openKit({ title, heading, name, load }) {
   if (!await mayReplace(title)) return false;
   const turn = ++opening;
-  say(`Loading ${title}...`);
+  say("loading", { title });
   let loaded;
   try {
     const text = await load();
     if (turn !== opening) return false;
     loaded = readKit(text);
   } catch (error) {
-    if (turn === opening) say(`Could not open ${title}: ${error.message}`);
+    if (turn === opening) say("openFailed", { title, reason: reasonOf(error) });
     return false;
   }
   showKit(loaded, { title, heading, name });
@@ -395,11 +649,12 @@ async function openKit({ title, heading, name, load }) {
 
 async function openFile(file) {
   if (!file) return false;
-  return openKit({ title: file.name, heading: file.name, name: file.name.replace(/\.json$/i, ""), load: () => file.text() });
+  const title = () => file.name;
+  return openKit({ title, heading: title, name: file.name.replace(/\.json$/i, ""), load: () => file.text() });
 }
 
 function showKit(loaded, { title, heading, name }) {
-  kit = Object.assign(loaded, { title, name });
+  kit = Object.assign(loaded, { title, heading, name });
   selected = blink = null;
   previewing = false;
   previewCopy = null;
@@ -411,21 +666,17 @@ function showKit(loaded, { title, heading, name }) {
   }
   closeCatalog();
   $("empty").hidden = true;
-  $("fileName").textContent = heading;
+  $("fileName").textContent = heading();
   for (const id of ["zoomIn", "zoomOut", "fit", "print", "preview"]) $(id).disabled = false;
   buildPalette();
   fit();
-  say("Pick a colour, then click a region. Zoom in to see the numbers of small regions.");
+  say("ready");
 }
 
 // ---------------------------------------------------------------- the catalog
 
 const SITE = "https://rostsh.github.io/paint-by-numbers-web/";
-const KINDS = ["painting", "drawing", "photograph"], LEVELS = ["easy", "medium", "hard"];
-const WORDS = {      // how the codes in the catalog read on the page
-  painting: "Painting", drawing: "Drawing", photograph: "Photograph", easy: "Easy", medium: "Medium", hard: "Hard",
-};
-const language = "en";      // of the names in the catalog
+const KINDS = ["painting", "drawing", "photograph"], LEVELS = ["easy", "medium", "hard"];      // and keys of their texts
 const NO_ARTIST = "-";      // the filter value for pictures without an artist
 const FILTER_FIELDS = { text: "findText", artist: "findArtist", kind: "findKind", complexity: "findComplexity" };
 let catalog = null;         // its pictures, once it is loaded
@@ -444,21 +695,29 @@ function make(tag, className, ...content) {
 function onDisk() { return location.protocol === "file:"; }
 
 async function fetchText(address) {
-  const answer = await fetch(address);
-  if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
-  return answer.text();
+  const brokenOff = error => { console.warn(error); throw new Failure("noConnection"); };
+  const answer = await fetch(address).catch(brokenOff);
+  if (!answer.ok) throw new Failure("serverAnswer", { status: answer.status });
+  return answer.text().catch(brokenOff);
 }
 
 function showCatalog(open) {
   $("catalog").hidden = $("closeCatalog").hidden = !open;
-  $("closeCatalog").textContent = kit ? "Back to painting" : "Close catalog";
+  $("closeCatalog").dataset.text = kit ? "back" : "closeCatalog";
+  $("closeCatalog").textContent = t($("closeCatalog").dataset.text);
   $("choose").disabled = $("surface").inert = document.querySelector("aside").inert = open;
   document.body.classList.toggle("choosing", open);
 }
 
-function catalogMessage(...content) {
-  $("catalogMessage").replaceChildren(...content);
-  $("catalogMessage").hidden = !content.length;
+let catalogNote = null;      // makes the content of the message in the catalog, in the current language
+function catalogMessage(note = null) {
+  catalogNote = note;
+  showCatalogMessage();
+}
+
+function showCatalogMessage() {
+  $("catalogMessage").replaceChildren(...catalogNote ? catalogNote() : []);
+  $("catalogMessage").hidden = !catalogNote;
 }
 
 async function openCatalog() {
@@ -466,21 +725,25 @@ async function openCatalog() {
   $("catalog").focus();
   if (catalog) return;
   if (onDisk()) {
-    const link = make("a", "", "Open the web page");
-    link.href = SITE;
-    catalogMessage("The catalog works only on the web page, because a browser does not let a page opened from disk "
-      + "read the files beside it. ", link);
+    catalogMessage(() => {
+      const link = make("a", "", t("openSite"));
+      link.href = SITE;
+      return [`${t("fromDisk")} `, link];
+    });
     return;
   }
-  catalogMessage("Loading the catalog...");
+  catalogMessage(() => [t("loadingCatalog")]);
   try {
     const data = JSON.parse(await fetchText(`catalog/catalog.${language}.json`));
-    if (data.format !== "paint-catalog" || data.version !== 1) throw new Error("it has an unknown format");
+    if (data.format !== "paint-catalog" || data.version !== 1) throw new Failure("catalogFormat");
     catalog = data.pictures;
   } catch (error) {
-    const again = make("button", "", "Try again");
-    again.onclick = openCatalog;
-    catalogMessage(`The catalog could not be loaded: ${error.message}. `, again);
+    const reason = reasonOf(error);
+    catalogMessage(() => {
+      const again = make("button", "", t("tryAgain"));
+      again.onclick = openCatalog;
+      return [`${t("catalogFailed", { reason })} `, again];
+    });
     return;
   }
   catalogMessage();
@@ -495,13 +758,15 @@ function closeCatalog() {
   opening++;      // back at the painting, nobody expects a picture that is still loading to replace it
   showCatalog(false);
   $("choose").focus();
-  say("");
+  say();
 }
 
 function pick(picture) {
   const alike = catalog.filter(p => p.name === picture.name && p.artist === picture.artist).length > 1;
   openKit({
-    title: alike ? `${picture.name} (${picture.paints} paints)` : picture.name, name: picture.id, heading: [picture.name, picture.artist].filter(Boolean).join(", "),
+    title: () => alike ? t("titleWithPaints", { title: picture.name, count: picture.paints }) : picture.name,
+    heading: () => [picture.name, picture.artist].filter(Boolean).join(", "),
+    name: picture.id,
     load: () => fetchText(`catalog/${picture.kit}`),
   });
 }
@@ -509,12 +774,12 @@ function pick(picture) {
 // Only what occurs in the catalog can be chosen, and every picture can be reached by some choice.
 function offerChoices() {
   const offer = (id, any, choices) => $(id).replaceChildren(new Option(any, ""), ...choices.map(([value, text]) => new Option(text, value)));
-  const occurring = (key, codes) => codes.filter(code => catalog.some(p => p[key] === code)).map(code => [code, WORDS[code]]);
+  const occurring = (key, codes) => codes.filter(code => catalog.some(p => p[key] === code)).map(code => [code, t(code)]);
   const artists = [...new Set(catalog.map(p => p.artist).filter(Boolean))].sort((a, b) => a.localeCompare(b, language)).map(a => [a, a]);
-  if (catalog.some(p => !p.artist)) artists.push([NO_ARTIST, "No artist given"]);
-  offer("findArtist", "Any artist", artists);
-  offer("findKind", "Any kind", occurring("kind", KINDS));
-  offer("findComplexity", "Any complexity", occurring("complexity", LEVELS));
+  if (catalog.some(p => !p.artist)) artists.push([NO_ARTIST, t("noArtist")]);
+  offer("findArtist", t("anyArtist"), artists);
+  offer("findKind", t("anyKind"), occurring("kind", KINDS));
+  offer("findComplexity", t("anyComplexity"), occurring("complexity", LEVELS));
 }
 
 const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();      // without accents and case
@@ -529,7 +794,7 @@ function matches(p) {
 // Pictures without an artist come last, and equal ones stand by complexity, whichever way the order goes.
 function compare(a, b) {
   if (order.by === "artist" && !a.artist !== !b.artist) return a.artist ? -1 : 1;
-  const [x, y] = [a, b].map(p => order.by === "kind" ? WORDS[p.kind] : p[order.by]);
+  const [x, y] = [a, b].map(p => order.by === "kind" ? t(p.kind) : p[order.by]);
   const difference = typeof x === "number" ? x - y : x.localeCompare(y, language);
   return (order.down ? -difference : difference) || a.score - b.score;
 }
@@ -538,7 +803,7 @@ function renderCatalog() {
   const found = catalog.filter(matches).sort(compare);
   $("gallery").replaceChildren(...found.map(galleryCard));
   document.querySelector("#table tbody").replaceChildren(...found.map(tableRow));
-  $("count").textContent = found.length === 1 ? "1 picture" : `${found.length} pictures`;
+  $("count").textContent = t("pictureCount", { count: found.length });
   $("noMatch").hidden = found.length > 0;
   $("gallery").hidden = !found.length || layout !== "gallery";
   $("table").hidden = !found.length || layout !== "table";
@@ -568,13 +833,13 @@ function thumbnail(picture) {
 
 function levelMark(picture) {      // one to three filled squares and the word
   const squares = LEVELS.map((_, i) => make("i", i <= LEVELS.indexOf(picture.complexity) ? "on" : ""));
-  return make("span", "level", ...squares, WORDS[picture.complexity]);
+  return make("span", "level", ...squares, t(picture.complexity));
 }
 
 function galleryCard(picture) {
   const card = make("button", "card", make("span", "mat", thumbnail(picture)), make("strong", "", picture.name),
     make("span", "quiet", picture.artist || "\u00a0"),
-    make("span", "facts", make("span", "", `${picture.paints} paints`), levelMark(picture), make("span", "quiet", WORDS[picture.kind])));
+    make("span", "facts", make("span", "", t("paintCount", { count: picture.paints })), levelMark(picture), make("span", "quiet", t(picture.kind))));
   card.dataset.id = picture.id;
   card.onclick = () => pick(picture);
   return card;
@@ -583,7 +848,7 @@ function galleryCard(picture) {
 function tableRow(picture) {
   const cell = (...content) => make("td", "", ...content);
   const row = make("tr", "", cell(thumbnail(picture)), cell(make("button", "", picture.name)), cell(picture.artist),
-    cell(WORDS[picture.kind]), cell(String(picture.paints)), cell(levelMark(picture)));
+    cell(t(picture.kind)), cell(String(picture.paints)), cell(levelMark(picture)));
   row.dataset.id = picture.id;
   row.onclick = () => pick(picture);      // a click on the button gets here as well
   return row;
@@ -746,16 +1011,16 @@ function regionAt(sx, sy) {
 
 function paint(region) {
   if (!region) return;
-  if (!region.paint) return say("This region is printed solid grey, so it needs no paint.");
-  if (!selected) return say("Pick a colour in the palette first.");
+  if (!region.paint) return say("greyRegion");
+  if (!selected) return say("pickFirst");
   if (region.paint !== selected) {
-    say(`Wrong colour: this region does not take paint ${selected.number}.`);
+    say("wrongColour", { number: selected.number });
     return startBlink(region);
   }
   if (region.done) return;
   region.done = true;
   selected.done++;
-  say(`Painted with ${selected.number}.`);
+  say("painted", { number: selected.number });
   refresh();
 }
 
@@ -767,7 +1032,7 @@ function fill(paints) {
     r.paint.done++;
     count++;
   }
-  say(`Filled ${count} regions.`);
+  say("filled", { count });
   refresh();
 }
 
@@ -813,15 +1078,15 @@ function paintedPicture(scale = 1) {
 
 function savePicture() {
   const name = `${kit.name}-painted.png`, picture = paintedPicture();
-  const note = picture.width < kit.width ? ` (${picture.width} x ${picture.height}, the largest size that can be saved)` : "";
+  const key = picture.width < kit.width ? "savedSmaller" : "saved";
   picture.toBlob(blob => {
-    if (!blob) return say("The browser could not create the picture.");
+    if (!blob) return say("saveFailed");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    say(`Download started: ${name}${note}`);
+    say(key, { name, width: picture.width, height: picture.height });
   }, "image/png");
 }
 
@@ -863,8 +1128,9 @@ function writeRecipes(swatches) {
       swatch.style.background = p.color;
       item.append(swatch);
     }
-    text.textContent = (p.recipe.length === 1 ? `${p.recipe[0].pigment}, unmixed`
-      : p.recipe.map(({ pigment, parts }) => `${parts}\u00a0${pigment}`).join(" + ")) + (onlyGrey(p) ? " (only for grey areas)" : "");
+    const recipe = p.recipe.length === 1 ? t("unmixed", { pigment: p.recipe[0].pigment })
+      : p.recipe.map(({ pigment, parts }) => `${parts}\u00a0${pigment}`).join(" + ");
+    text.textContent = onlyGrey(p) ? t("onlyGrey", { recipe }) : recipe;
     item.append(text);
     return item;
   }));
@@ -885,7 +1151,7 @@ async function preparePrint() {
   await image.decode();
   $("templatePage").className = wide ? "wide" : "";
   writeRecipes($("swatches").checked);
-  say(missing ? `${missing} regions are too small for a readable number on one page. Hover over a region here to see its number.` : "");
+  if (missing) say("tooSmall", { count: missing }); else say();
 }
 
 async function printInstructions() {
@@ -922,20 +1188,18 @@ function buildPalette() {
 function refresh() {      // everything that depends on the selection or on what is painted
   for (const p of kit.paints) {
     p.button.setAttribute("aria-pressed", p === selected);
-    p.left.textContent = p.done === p.total ? "done" : `${p.total - p.done} left`;
+    p.left.textContent = p.done === p.total ? t("done") : t("left", { count: p.total - p.done });
   }
-  $("recipe").textContent = selected ? `${selected.number}: ${selected.name}` : "No colour selected.";
+  $("recipe").textContent = selected ? `${selected.number}: ${selected.name}` : t("noColour");
   $("fillColour").disabled = !selected || selected.done === selected.total;
   $("fillPicture").disabled = kit.paints.every(p => p.done === p.total);
   $("save").disabled = kit.regions.some(r => r.paint && !r.done && r.kind !== "grey");   // grey areas may stay grey
   $("highlight").disabled = !selected || previewing;
   $("preview").setAttribute("aria-pressed", previewing);
   $("highlight").setAttribute("aria-pressed", highlighting);
-  $("progress").textContent = `${countRegions("done")} of ${countRegions("total")} regions painted`;
+  $("progress").textContent = t("progress", { done: countRegions("done"), total: countRegions("total") });
   redraw();
 }
-
-function say(text) { $("status").textContent = text; }
 
 // ---------------------------------------------------------------- input
 
@@ -986,7 +1250,7 @@ $("zoomOut").onclick = () => zoom(1 / 1.5);
 $("fit").onclick = fit;
 $("preview").onclick = () => {
   previewing = !previewing;
-  say(previewing ? "Preview of what is painted so far. Unpainted regions are white." : "");
+  if (previewing) say("previewOn"); else say();
   refresh();
 };
 $("fillColour").onclick = () => fill([selected]);
@@ -1009,7 +1273,7 @@ canvas.addEventListener("pointermove", event => {
   if (!kit) return;
   if (!press) {
     const r = regionAt(event.offsetX, event.offsetY);
-    if (r) say(r.paint ? `Paint ${r.paint.number}${r.done ? ", painted" : ""}` : "Printed solid grey");
+    if (r) say(!r.paint ? "hoverGrey" : r.done ? "hoverDone" : "hover", { number: r.paint?.number });
     return;
   }
   const dx = event.offsetX - press.x, dy = event.offsetY - press.y;
@@ -1031,6 +1295,8 @@ new ResizeObserver(() => {
   canvas.height = Math.round(canvas.clientHeight * dpr);
   if (kit && fitted) fit(); else if (kit) viewChanged();
 }).observe(canvas);
+
+showTexts();
 </script>
 </body>
 </html>
