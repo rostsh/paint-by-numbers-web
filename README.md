@@ -16,6 +16,7 @@ It was tested in Chrome and Edge on Windows.
 | To | Do this |
 |---|---|
 | Find a picture in the catalog | Type a part of the name or artist, or choose an artist, a kind or a complexity. **Gallery** and **Table** show the same pictures in two ways. In the table, a click on a heading sorts by it, and another click reverses the order. |
+| Change the language | Choose English, Russian or Spanish at the right end of the bottom line. The page remembers it. The names of paints stay in English, as on the tubes. |
 | Zoom | Turn the mouse wheel, or use **+** and **-**. **Fit** shows the whole picture. |
 | Move the picture | Drag it. |
 | Paint a region | Click it. If the selected colour is wrong, the region blinks red and stays unpainted. |
@@ -55,7 +56,8 @@ This needs Windows, and a copy of this repository on your computer.
 
    ```json
    { "id": "rye-36", "kit": "rye-36.json", "kind": "painting", "settings": "",
-     "name": { "en": "Rye" }, "artist": { "en": "Ivan Shishkin" } }
+     "name": { "en": "Rye", "ru": "Рожь", "es": "Centeno" },
+     "artist": { "en": "Ivan Shishkin", "ru": "Иван Шишкин", "es": "Iván Shishkin" } }
    ```
 
    | Field | Content |
@@ -64,7 +66,7 @@ This needs Windows, and a copy of this repository on your computer.
    | `kit` | The name of the file in `catalog\kits`, with the same upper-case and lower-case letters |
    | `kind` | `painting`, `drawing` or `photograph` |
    | `settings` | Optional: a note on how the kit was made |
-   | `name` | The name of the picture. `en` is required, and other languages can stand beside it, as in `"uk": "..."`. |
+   | `name` | The name of the picture. `en` is required, and `ru` and `es` stand beside it. In a language without a name, the page shows the English one. |
    | `artist` | Optional, in the same form |
 
 3. Build the catalog:
@@ -79,8 +81,27 @@ This needs Windows, and a copy of this repository on your computer.
    run `python -m http.server 8000` in this folder and open http://localhost:8000.
 5. Commit and push. GitHub publishes the page a minute or so later.
 
+Save `pictures.json` as UTF-8, so that Russian and Spanish letters survive.
+
 The complexity is the total length of the lines between the regions, measured in sides of a square as large
 as the picture. A picture below 90 is easy, one from 90 is medium, and one from 140 is hard.
+
+## Texts and languages
+
+Everything the page says stands in the table `TEXTS` in `index.html`, one entry per text with its languages
+side by side. To correct a text, change it there. Some page tests quote texts and need the same change.
+
+- The page fills in the words in braces, such as `{count}`. They stay as they are in every language.
+- A text that depends on a number has a list of forms: one, few and many in Russian and other languages with
+  these three forms, one and other in English and Spanish.
+
+A further language needs four things:
+
+1. An entry in `LANGUAGES`, just above the table.
+2. A text in every entry of `TEXTS`.
+3. The names in `catalog\pictures.json`, followed by a new build of the catalog.
+4. The number of its forms in the test "every text has every language" in `tests\page-test.html`. This test
+   reports a text that is missing.
 
 ## Tests
 
