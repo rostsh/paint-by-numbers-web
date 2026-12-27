@@ -810,6 +810,22 @@ test("a small window shows a long recipe in full", async w => {
   }
 });
 
+test("a window of medium width shows a long message in full", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  choose(w, "ru");
+  for (const [width, height] of [[782, 760], [841, 600], [683, 650]]) {
+    size(w, width, height);
+    w.say();
+    await pause(30);
+    const before = rect(w, "#surface").height;
+    for (const message of ["ready", "notKept", "kitChanged"]) {
+      w.say(message);
+      const line = by(w, "status");
+      equal([width, message, line.scrollWidth <= line.clientWidth, line.scrollHeight <= line.clientHeight, rect(w, "#surface").height], [width, message, true, true, before]);
+    }
+  }
+});
+
 test("a tablet that is turned goes on showing the recipe", async w => {
   await openText(w, twoRegionKit(), "one.json");
   w.eval("select(kit.paints[1])");
@@ -888,6 +904,54 @@ test("the picture keeps its place in a much enlarged page", async w => {      //
   equal(by(w, "tools").scrollWidth <= 320, true);
 });
 
+test("the tools have words wherever there is room, and a hint everywhere", async w => {
+  await openText(w, manyPaints(), "one.json");
+  for (const [name, words] of [["phone", false], ["phone sideways", false], ["half a laptop", true], ["tablet", true], ["laptop", true]]) for (const code of ["en", "ru", "es"]) {
+    size(w, ...SIZES[name]);
+    choose(w, code);
+    for (const id of TOOLS) equal([name, code, id, by(w, id).querySelector("span").offsetWidth > 1, by(w, id).title.length > 1], [name, code, id, words, true]);
+  }
+});
+
+test("the edge of the palette shows that more colours follow", async w => {
+  await openText(w, manyPaints(), "one.json");
+  w.eval("for (const p of kit.paints) p.total = 145 + p.done, p.left.textContent = t('left', { count: 145 })");
+  for (const width of [320, 344, 360, 375, 390, 393, 402, 412, 430, 440, 560]) {
+    size(w, width, 700);
+    const swatches = [...w.document.querySelectorAll(".swatch")].map(one => one.getBoundingClientRect());
+    equal([width, swatches.some(one => one.left < width - 5 && one.right > width + 5)], [width, true]);
+  }
+  choose(w, "es");
+  size(w, 320, 568);
+  w.eval("for (const p of kit.paints) p.left.textContent = t('left', { count: 145 })");
+  const swatch = w.document.querySelector(".swatch");
+  equal(swatch.scrollWidth <= swatch.clientWidth, true);
+});
+
+test("the palette shows the chosen colour", async w => {
+  const answers = { kit: manyPaints(), at: SIZES.phone };
+  w = await freshPage(answers);
+  await until(() => cards(w).length === 5);
+  await picked(w, "rye-24");
+  const inView = page => {
+    const palette = rect(page, "#palette"), swatch = page.eval("selected.button").getBoundingClientRect();
+    return swatch.left >= palette.left && swatch.right <= palette.right && swatch.top >= palette.top && swatch.bottom <= palette.bottom;
+  };
+  w.eval("select(kit.paints[39])");
+  const next = await reopened(answers);
+  equal(inView(next), true);
+  for (const name of ["phone sideways", "phone", "tablet", "laptop", "phone"]) {
+    size(next, ...SIZES[name]);
+    await until(() => inView(next));
+  }
+  by(next, "chooseMenu").click();
+  by(next, "closeCatalog").click();
+  equal(text(next, "status"), "40: Red, unmixed");
+  by(next, "chooseMenu").click();
+  await picked(next, "sunrise");
+  equal(by(next, "palette").scrollLeft, 0);
+});
+
 test("the words on a colour can be read", async w => {
   const light = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
     .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
@@ -942,7 +1006,7 @@ test("the menu holds what is needed less often", async w => {
   equal(["chooseMenu", "open", "save", "print", "fillPicture", "startOver", "language"].map(id => shown(by(w, id))), [false, ...Array(6).fill(true)]);
   equal([by(w, "save").disabled, shown(by(w, "saveNote"))], [true, true]);
   by(w, "fillPicture").click();
-  equal([shown(by(w, "open")), text(w, "status")], [false, "Filled 2 regions."]);
+  equal([shown(by(w, "open")), text(w, "status")], [false, "The whole picture is painted. Save picture is in the menu."]);
   by(w, "menuButton").click();
   equal([by(w, "save").disabled, shown(by(w, "saveNote")), by(w, "fillPicture").disabled], [false, false, true]);
   size(w, ...SIZES.phone);
@@ -981,6 +1045,18 @@ test("Escape closes the menu, and the keyboard stays where it was", async w => {
   await until(() => w.document.activeElement.id === "menuButton");
 });
 
+test("the menu closes when the keyboard leaves it", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  by(w, "menuButton").click();
+  const leave = to => by(w, "language").dispatchEvent(new w.FocusEvent("focusout", { relatedTarget: to && by(w, to), bubbles: true }));
+  leave("open");
+  leave("menuButton");
+  leave(null);      // the window itself has lost the focus
+  equal(shown(by(w, "menu")), true);
+  leave("zoomIn");
+  equal(shown(by(w, "menu")), false);
+});
+
 test("the recipe reads as on the printed sheet", async w => {
   const data = JSON.parse(twoRegionKit());
   data.paints[0].recipe = [{ pigment: "Burnt Umber", parts: 3 }, { pigment: "Titanium White", parts: 1 }];
@@ -1013,6 +1089,10 @@ test("a message survives the movement of the mouse", async w => {
 // ---------------------------------------------------------------- saved progress
 
 const picked = async (w, id) => { card(w, id).click(); await until(() => w.eval("kit?.id") === id); };
+const ownStored = async (w, name) => {      // the text of an own kit is stored a little later
+  let own;
+  for (let i = 0; i < 100 && own?.name !== name; i++) { await pause(20); own = await w.eval("keptKit()"); }
+};
 const reopened = async answers => { const w = await freshPage(answers); await until(() => w.eval("kit")); return w; };
 const placeOf = w => w.eval("[view.scale, (canvas.clientWidth / 2 - view.x) / view.scale, (canvas.clientHeight / 2 - view.y) / view.scale]");
 
@@ -1156,6 +1236,18 @@ test("a reload brings back the picture of this window", async w => {
   equal((await reopened()).eval("kit.id"), "sunrise");
 });
 
+test("no other painting takes the place of one that cannot be loaded now", async w => {
+  await picked(w, "rye-24");
+  for (const missing of [kitAddress("rye-24"), namesAddress("en")]) {
+    localStorage.setItem("last-painting", "sunrise");      // of another window
+    const next = await freshPage({ missing: [missing] });
+    await until(() => shown(by(next, "catalog")));
+    await pause(100);
+    equal([missing, next.eval("kit"), sessionStorage.getItem("last-painting")], [missing, null, "rye-24"]);
+  }
+  equal((await reopened()).eval("kit.id"), "rye-24");
+});
+
 test("a file opened during the start is not dropped", async w => {
   await picked(w, "rye-24");
   const rye = later(), mine = later(), next = await freshPage({ slow: { [kitAddress("rye-24")]: rye.promise } });
@@ -1178,8 +1270,7 @@ test("the page says when it can no longer store anything", async w => {
 test("an own kit reopens too", async w => {
   await openText(w, twoRegionKit(), "one.json");
   paintLeft(w);
-  let own;
-  for (let i = 0; i < 50 && own?.name !== "one.json"; i++) { await pause(20); own = await w.eval("keptKit()"); }
+  await ownStored(w, "one.json");
   const next = await reopened();
   equal([next.eval("kit.name"), text(next, "fileName"), painted(next)], ["one", "one.json", [true, false]]);
 });
@@ -1360,6 +1451,14 @@ test("the print window says how many numbers the paper has no room for", async w
   equal(text(w, "missing"), "На этой бумаге помещаются все номера.");
 });
 
+test("the print window speaks of the picture that is open", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  openedPrinting(w);
+  equal(text(w, "paperNote"), "If the browser asks, choose the same paper, landscape.");
+  await openText(w, twoRegionKit().replace('"width":200,"height":100', '"width":200,"height":300'), "tall.json");      // dropped on the window
+  equal(text(w, "paperNote"), "If the browser asks, choose the same paper, portrait.");
+});
+
 test("the papers are remembered", async w => {
   const usualPaper = w.eval("usualPaper");
   equal(["en-US", "es-US", "en-CA", "en-GB", "ru", "ru-RU"].map(usualPaper), ["Letter", "Letter", "Letter", "A4", "A4", "A4"]);
@@ -1407,6 +1506,7 @@ test("undo takes back every kind of step", async w => {
   by(w, "fillColour").click();
   equal(painted(w), [false, true]);
   by(w, "undo").click();
+  await ownStored(w, "one.json");
   equal([painted(w), painted(await reopened())], [[false, false], [false, false]]);
 });
 
@@ -1530,6 +1630,37 @@ test("a long press picks the colour of a region", async w => {
   equal([swatch.left >= palette.left, swatch.right <= palette.right], [true, true]);
 });
 
+test("grey areas are no unfinished work", async w => {
+  const data = JSON.parse(twoRegionKit());
+  data.paints.push({ ...data.paints[1], number: 3 });
+  data.regions.push({ ...data.regions[1], id: 2, kind: "grey", paint: 3, box: [150, 0, 50, 100] }, { ...data.regions[1], id: 3, kind: "grey", paint: 1, box: [150, 0, 50, 100] });
+  await openText(w, JSON.stringify(data), "grey.json");
+  const words = () => [...w.document.querySelectorAll(".swatch small")].map(one => one.textContent);
+  equal(words(), ["1 left", "1 left", "1 grey"]);
+  w.eval("select(kit.paints[2])");
+  equal(text(w, "recipe"), "3: Blue, unmixed (only for grey areas)");
+  w.eval("select(kit.paints[0])");
+  w.eval("paint(kit.regions[2])");
+  equal([text(w, "status"), w.eval("blink")], ["This region is printed grey and can stay so. If you want to paint it, use paint 3.", null]);
+  w.eval("paint(kit.regions[0])");
+  equal([text(w, "status"), words()], ["Painted with 1.", ["1 grey", "1 left", "1 grey"]]);
+  w.eval("select(kit.paints[1])");
+  w.eval("paint(kit.regions[1])");
+  equal([text(w, "status"), words(), by(w, "save").disabled], ["Everything except the grey areas is painted. Save picture is in the menu.", ["1 grey", "done", "1 grey"], false]);
+  w.eval("select(kit.paints[2])");
+  w.eval("paint(kit.regions[2])");
+  equal([text(w, "status"), words()], ["Painted with 3.", ["1 grey", "done", "done"]]);
+});
+
+test("without animations a wrong region turns red once", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  const real = w.matchMedia.bind(w), seen = [];
+  w.matchMedia = query => query.includes("reduced-motion") ? { matches: true } : real(query);
+  w.eval("selected = kit.paints[0], paint(kit.regions[1])");
+  for (let i = 0; i < 100 && w.eval("blink"); i++) { seen.push(w.eval("blink.on")); await pause(20); }
+  equal([seen.length > 20, seen.includes(false), w.eval("blink")], [true, false, null]);
+});
+
 test("a finger that moves or lifts early picks no colour", async w => {
   await openText(w, twoRegionKit(), "one.json");
   const [x, y] = spotOf(w, 150, 50);
@@ -1587,6 +1718,26 @@ test("one notch of the wheel zooms by a little, with Ctrl too", async w => {
 });
 
 // A pinch beside the picture enlarges the page. Then the picture lets the browser have the fingers, to get back.
+test("fingers that join the one that closed the menu do nothing either", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  w.eval("selected = kit.paints[0]");
+  const view = () => w.eval("JSON.stringify(view)"), before = view(), [x, y] = spotOf(w, 50, 50), first = { isPrimary: true };
+  by(w, "menuButton").click();
+  send(w, "pointerdown", x - 40, y, first);
+  send(w, "pointerdown", x, y, second);
+  equal(shown(by(w, "menu")), false);
+  await pause(600);
+  send(w, "pointermove", x - 80, y, first);
+  send(w, "pointermove", x + 60, y, second);
+  send(w, "pointerup", x + 60, y, second);
+  send(w, "pointerup", x - 80, y, first);
+  equal([view(), painted(w), w.eval("selected.number")], [before, [false, false], 1]);
+  by(w, "menuButton").click();
+  send(w, "pointerdown", x, y, first);      // its end gets lost
+  tap(w, 50, 50, { pointerId: 9, isPrimary: true });
+  equal(painted(w), [true, false]);
+});
+
 test("an enlarged page can be made small again on the picture", async w => {
   await openText(w, twoRegionKit(), "one.json");
   const enlarge = scale => {
@@ -1595,6 +1746,7 @@ test("an enlarged page can be made small again on the picture", async w => {
     return w.getComputedStyle(by(w, "canvas")).touchAction;
   };
   const scale = w.eval("view.scale"), [x, y] = spotOf(w, 50, 50);
+  equal(enlarge(1.05), "none");      // the tools are still in sight, so there is a way back
   equal(enlarge(3), "auto");
   send(w, "pointerdown", x - 40, y);
   send(w, "pointerdown", x + 40, y, second);
@@ -1678,6 +1830,35 @@ test("the catalog shows pictures beside its open filters", async w => {
     const gallery = rect(w, "#gallery");
     equal([width, code, gallery.height >= 100, gallery.bottom <= rect(w, "footer").top + 1], [width, code, true, true]);
   }
+});
+
+test("the filters can be read on a low phone", async w => {
+  size(w, 320, 454);
+  by(w, "moreFilters").click();
+  for (const id of ["findArtist", "findKind", "findComplexity", "orderBy"]) equal([id, by(w, id).offsetWidth >= 130], [id, true]);
+});
+
+test("a new choice shows the catalog from its beginning", async w => {
+  const many = Array.from({ length: 60 }, (_, i) => picture(`p${i}`, `Picture ${i}`, i % 2 ? "A" : "B", "painting", 36, "easy", i));
+  w = await freshPage({ list: many });
+  await until(() => cards(w).length === 60);
+  const change = { find: () => set(w, "findText", "picture"), order: () => set(w, "orderBy", "name"), artist: () => set(w, "findArtist", "A"),
+                   clear: () => by(w, "clearFilters").click(), heading: () => w.document.querySelector("#table [data-by=paints]").click() };
+  for (const [view, id] of [["viewGallery", "gallery"], ["viewTable", "table"]]) for (const [name, act] of Object.entries(change)) {
+    by(w, view).click();
+    by(w, id).scrollTop = 300;
+    equal([view, name, by(w, id).scrollTop], [view, name, 300]);
+    act();
+    equal([view, name, by(w, id).scrollTop], [view, name, 0]);
+  }
+});
+
+test("only a reader who asks for the catalog is taken to it", async w => {
+  equal(w.document.activeElement === w.document.body, true);      // Safari would draw a ring around the next button otherwise
+  equal(!!by(w, "catalogMessage").closest("[role=status]"), true);
+  await openText(w, twoRegionKit(), "one.json");
+  by(w, "choose").click();
+  equal(w.document.activeElement.id, "catalog");
 });
 
 test("a long name stands beside its picture in the list", async w => {

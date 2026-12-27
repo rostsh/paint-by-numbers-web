@@ -152,15 +152,19 @@
     header { padding-block: 4px; }
   }
 
-  /* Compact: a window taller than wide, or a low one. The tools lose their words, and the recipe of the chosen
-     colour stands in the message line. COMPACT in the script repeats this condition. */
+  /* Compact: a window taller than wide, or a low one. The recipe of the chosen colour stands in the message line.
+     COMPACT in the script repeats this condition. */
   @media (max-aspect-ratio: 1/1), (max-height: 480px) {
     #recipe, #zoomText { display: none; }
-    #tools button { width: 48px; height: 44px; }
-    #tools span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .swatch { height: 48px; }
     .swatch b { font-size: 17px; }
-    /* The box of a long message grows upwards, over the edge of the picture, so that the picture stays where it is. */
+  }
+  @media (max-width: 600px), (max-height: 480px) {
+    #tools button { width: 48px; height: 44px; }
+    #tools span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
+  /* The box of a long message grows upwards, over the edge of the picture, so that the picture stays where it is. */
+  @media (max-width: 920px), (max-aspect-ratio: 1/1), (max-height: 480px) {
     #status {
       display: flex; align-items: center; align-self: flex-end; z-index: 1; min-height: 100%; margin-left: -12px; padding: 2px 8px 2px 12px;
       font-size: 13px; line-height: 1.3; white-space: normal; background: var(--page); box-shadow: 0 -1px var(--line);
@@ -195,7 +199,8 @@
     #choose, #progress { display: none; }
     #menu #chooseMenu { display: inline-block; }
     #shortProgress { display: inline; }
-    #palette { grid: repeat(2, 48px) / auto-flow 56px; max-height: none; overflow: auto hidden; }
+    /* Five columns and a half, so that everybody sees that more colours follow. */
+    #palette { grid: repeat(2, 48px) / auto-flow max(58px, calc((100vw - 48px) / 5.5)); max-height: none; overflow: auto hidden; }
   }
   @media (max-width: 343px) and (max-aspect-ratio: 1/1) { #tools { gap: 0; } #tools button { width: 44px; } }
   @media (max-width: 600px), (max-height: 480px) {
@@ -211,8 +216,8 @@
   @media (max-height: 480px) {
     #gallery { --mat: 84px; }
     .card .mat { margin-bottom: 5px; }
-    .open #choices { order: 1; grid-template-columns: repeat(4, 1fr); }
   }
+  @media (max-height: 480px) and (min-aspect-ratio: 1/1) { .open #choices { order: 1; grid-template-columns: repeat(4, 1fr); } }
   /* The table becomes a list: the small picture, and beside it the name above the facts. */
   @media (max-width: 600px) {
     #table thead { display: none; }
@@ -223,6 +228,15 @@
     #table td:nth-child(2) { display: flow-root; }
     #table td[data-words] { font-size: 0; }
     #table td[data-words]::after { content: attr(data-words); font-size: 14px; }
+  }
+
+  /* The contrast themes of Windows replace all colours. The paints keep theirs, and what is pressed stands out. */
+  @media (forced-colors: active) {
+    .swatch { forced-color-adjust: none; border-color: ButtonBorder; }
+    .swatch[aria-pressed="true"] { outline-color: Highlight; }
+    .level i.on, button[aria-pressed="true"].toggle, #tools button[aria-pressed="true"] {
+      forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText;
+    }
   }
 
   #printing { width: 400px; }
@@ -321,7 +335,7 @@
       </div>
     </div>
   </div>
-  <div id="catalogMessage" hidden></div>
+  <div role="status"><div id="catalogMessage" hidden></div></div>
   <div id="noMatch" hidden><span data-text="noMatch"></span> <button id="clearFilters" data-text="clearFilters"></button></div>
   <div id="gallery"></div>
   <div id="table" hidden>
@@ -353,15 +367,15 @@
 
 <dialog id="printing" aria-labelledby="printTitle">
   <h2 id="printTitle" data-text="printTitle"></h2>
-  <section>
-    <h3 data-text="template"></h3>
+  <section role="group" aria-labelledby="templateTitle">
+    <h3 id="templateTitle" data-text="template"></h3>
     <label><span data-text="paper"></span> <select id="templatePaper" autocomplete="off"></select></label>
     <p id="missing" role="status"></p>
     <p id="paperNote" class="quiet"></p>
     <button id="printTemplate" data-text="printTemplate"></button>
   </section>
-  <section>
-    <h3 data-text="recipesTitle"></h3>
+  <section role="group" aria-labelledby="recipesHeading">
+    <h3 id="recipesHeading" data-text="recipesTitle"></h3>
     <label><span data-text="paper"></span> <select id="recipePaper" autocomplete="off"></select></label>
     <label><input id="swatches" type="checkbox" checked> <span data-text="swatches"></span></label>
     <button id="printRecipes" data-text="printRecipes"></button>
@@ -440,6 +454,7 @@ const TEXTS = {
   fillPicture: { en: "Fill entire picture", ru: "Закрасить всю картину", es: "Rellenar todo el cuadro" },
   chosen: { en: "{number}: {recipe}", ru: "{number}: {recipe}", es: "{number}: {recipe}" },
   left: { en: "{count} left", ru: "ещё {count}", es: ["falta {count}", "faltan {count}"] },
+  greyLeft: { en: "{count} grey", ru: ["{count} серый", "{count} серых", "{count} серых"], es: ["{count} gris", "{count} grises"] },
   done: { en: "done", ru: "готово", es: "listo" },
   // catalog
   catalog: { en: "Catalog", ru: "Каталог", es: "Catálogo" },
@@ -563,6 +578,11 @@ const TEXTS = {
     es: "Esta zona está impresa en gris, así que no hace falta pintarla.",
   },
   pickFirst: { en: "Pick a colour in the palette first.", ru: "Сначала выберите цвет в палитре.", es: "Elige primero un color de la paleta." },
+  greyArea: {
+    en: "This region is printed grey and can stay so. If you want to paint it, use paint {number}.",
+    ru: "Этот участок напечатан серым и может таким остаться. Если хотите закрасить его, возьмите краску {number}.",
+    es: "Esta zona está impresa en gris y puede quedarse así. Si quieres pintarla, usa el color {number}.",
+  },
   wrongColour: {
     en: "Wrong colour: this region does not take paint {number}.",
     ru: "Не тот цвет: краска {number} для этого участка не подходит.",
@@ -573,6 +593,16 @@ const TEXTS = {
     en: ["Filled {count} region.", "Filled {count} regions."],
     ru: ["Закрашен {count} участок.", "Закрашено {count} участка.", "Закрашено {count} участков."],
     es: ["Se ha rellenado {count} zona.", "Se han rellenado {count} zonas."],
+  },
+  finished: {
+    en: "The whole picture is painted. Save picture is in the menu.",
+    ru: "Картина закрашена полностью. Команда «Сохранить картину» находится в меню.",
+    es: "El cuadro está pintado por completo. «Guardar imagen» está en el menú.",
+  },
+  finishedButGrey: {
+    en: "Everything except the grey areas is painted. Save picture is in the menu.",
+    ru: "Закрашено всё, кроме серых участков. Команда «Сохранить картину» находится в меню.",
+    es: "Está pintado todo menos las zonas grises. «Guardar imagen» está en el menú.",
   },
   previewOn: {
     en: "Preview of what is painted so far. Unpainted regions are white.",
@@ -693,6 +723,7 @@ function showTexts() {
   document.documentElement.lang = $("language").value = language;
   document.title = t("pageTitle");
   for (const element of document.querySelectorAll("[data-text]")) element.textContent = t(element.dataset.text);
+  for (const word of document.querySelectorAll("#tools span")) word.parentElement.title = word.textContent;      // small windows hide it
   for (const element of document.querySelectorAll("[data-hint]")) element.title = t(element.dataset.hint);
   for (const element of document.querySelectorAll("[data-label]")) element.setAttribute("aria-label", t(element.dataset.label));
   for (const element of document.querySelectorAll("[data-placeholder]")) element.placeholder = t(element.dataset.placeholder);
@@ -925,6 +956,8 @@ function showKit(loaded, about) {
   if (same) setDone(before.done);
   if (!same || !restorePlace()) fit();
   refresh();
+  if (selected) showSwatch(); else $("palette").scrollTo(0, 0);
+  showMissing();      // the print window may be open
   keep();
   keepPlace();
   if (!kept) say("notKept");
@@ -1050,6 +1083,8 @@ async function start() {
     const turn = opening, open = await openerOf(id);
     if (turn !== opening) return;      // the reader was faster
     if (open && (await open() || opening !== turn + 1)) return;
+    // What cannot be loaded now is not gone. No other painting may take its place without a word.
+    if (open || id && !id.startsWith(OWN) && !catalog) break;
   }
   const failure = message;
   openCatalog();
@@ -1103,12 +1138,12 @@ function showCatalogMessage() {
   $("catalogMessage").hidden = !catalogNote;
 }
 
-function openCatalog() {
+function openCatalog(event) {      // without an event the page opens it by itself
   opening++;      // whoever asks for the catalog no longer waits for the last painting
   say();
   if (catalog) renderCatalog();      // the progress may have changed
   showCatalog(true);
-  $("catalog").focus();
+  if (event) $("catalog").focus();
   loadCatalog();
 }
 
@@ -1158,7 +1193,7 @@ function closeCatalog() {
   opening++;      // back at the painting, nobody expects a picture that is still loading to replace it
   showCatalog(false);
   ($("choose").offsetParent ? $("choose") : $("menuButton")).focus();      // a phone has the first one in the menu
-  say();
+  if (selected && COMPACT.matches) sayColour(); else say();
 }
 
 async function pick(picture) {
@@ -1221,6 +1256,11 @@ function renderCatalog() {
   $("moreFilters").textContent = inUse ? t("filtersInUse", { count: inUse }) : t("filters");
   for (const button of document.querySelectorAll("#table [data-by]"))
     button.parentElement.setAttribute("aria-sort", button.dataset.by !== order.by ? "none" : order.down ? "descending" : "ascending");
+}
+
+function showChoice() {      // after another filter or order
+  renderCatalog();
+  $("gallery").scrollTop = $("table").scrollTop = 0;
 }
 
 function showAs(name) {
@@ -1465,10 +1505,14 @@ function change(regions, done) {
   if (!done && regions.length) findSpots();      // they need their numbers again
 }
 
+const toPaint = r => r.paint && !r.done && r.kind !== "grey";      // grey areas may stay grey
+
 function step(regions, done, key, values) {      // a change that undo can take back, and what the page says about it
+  const unfinished = kit.regions.some(toPaint);
   change(regions, done);
   steps.push({ regions, done });
-  say(key, values);
+  if (!unfinished || kit.regions.some(toPaint)) say(key, values);
+  else say(kit.regions.every(r => r.done || !r.paint) ? "finished" : "finishedButGrey");
   refresh();
   keep();
 }
@@ -1487,6 +1531,7 @@ function startOver() { step(kit.regions.filter(r => r.done), false, "startedOver
 function paint(region) {
   if (!region) return;
   if (!region.paint) return say("greyRegion");
+  if (region.kind === "grey" && !region.done && region.paint !== selected) return say("greyArea", { number: region.paint.number });
   if (!selected) return say("pickFirst");
   if (region.paint !== selected) {
     say("wrongColour", { number: selected.number });
@@ -1500,7 +1545,7 @@ function pickColour(region) {
   if (!region) return;
   if (!region.paint) return say("greyRegion");
   select(region.paint);
-  region.paint.button.scrollIntoView({ block: "nearest", inline: "nearest" });
+  showSwatch();
 }
 
 function fill(paints) {
@@ -1512,8 +1557,9 @@ function startBlink(region) {
   clearInterval(blinkTimer);
   blink = { region, on: true };
   let changes = 0;
+  const steady = matchMedia("(prefers-reduced-motion: reduce)").matches;      // red once, for the same time
   blinkTimer = setInterval(() => {
-    blink.on = !blink.on;
+    if (!steady) blink.on = !blink.on;
     if (++changes === 5) { clearInterval(blinkTimer); blink = null; }   // red three times
     redraw();
   }, 180);
@@ -1623,11 +1669,13 @@ function drawTemplate(paper) {      // unpainted, whatever has been painted on t
   return { picture, width: kit.width * mm };
 }
 
-const recipeOf = paint => paint.recipe.length === 1 ? t("unmixed", { pigment: paint.recipe[0].pigment })
-  : paint.recipe.map(({ pigment, parts }) => `${parts}\u00a0${pigment}`).join(" + ");
+function recipeOf(paint) {
+  const recipe = paint.recipe.length === 1 ? t("unmixed", { pigment: paint.recipe[0].pigment })
+    : paint.recipe.map(({ pigment, parts }) => `${parts}\u00a0${pigment}`).join(" + ");
+  return kit.regions.every(r => r.paint !== paint || r.kind === "grey") ? t("onlyGrey", { recipe }) : recipe;
+}
 
 function writeRecipes(paper, swatches) {
-  const onlyGrey = p => kit.regions.every(r => r.paint !== p || r.kind === "grey");
   $("recipeList").replaceChildren(...kit.paints.map(p => {
     const item = document.createElement("li"), number = document.createElement("b"), text = document.createElement("span");
     number.textContent = p.number;
@@ -1637,8 +1685,7 @@ function writeRecipes(paper, swatches) {
       swatch.style.background = p.color;
       item.append(swatch);
     }
-    const recipe = recipeOf(p);
-    text.textContent = onlyGrey(p) ? t("onlyGrey", { recipe }) : recipe;
+    text.textContent = recipeOf(p);
     item.append(text);
     return item;
   }));
@@ -1720,6 +1767,9 @@ function sayColour() {
   say("chosen", { number: paint.number, recipe: () => recipeOf(paint) });
 }
 
+function showSwatch() { selected.button.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+new ResizeObserver(() => { if (selected) showSwatch(); }).observe($("palette"));
+
 function select(paint) {
   selected = paint;
   if (COMPACT.matches) sayColour(); else say();
@@ -1733,15 +1783,17 @@ COMPACT.addEventListener("change", () => {      // the recipe moves between its 
 });
 
 function refresh() {      // everything that depends on the selection or on what is painted
+  const left = new Map();      // the regions to paint, for each paint
+  for (const r of kit.regions) if (toPaint(r)) left.set(r.paint, (left.get(r.paint) || 0) + 1);
   for (const p of kit.paints) {
     p.button.setAttribute("aria-pressed", p === selected);
     p.button.title = recipeOf(p);
-    p.left.textContent = p.done === p.total ? t("done") : t("left", { count: p.total - p.done });
+    p.left.textContent = left.has(p) ? t("left", { count: left.get(p) }) : p.done < p.total ? t("greyLeft", { count: p.total - p.done }) : t("done");
   }
   $("recipe").textContent = selected ? chosenText() : t("noColour");
   $("fillColour").disabled = !selected || selected.done === selected.total;
   $("fillPicture").disabled = kit.paints.every(p => p.done === p.total);
-  $("save").disabled = kit.regions.some(r => r.paint && !r.done && r.kind !== "grey");   // grey areas may stay grey
+  $("save").disabled = left.size > 0;
   $("saveNote").hidden = !$("save").disabled;
   $("undo").disabled = !steps.length;
   $("startOver").disabled = !kit.regions.some(r => r.done);
@@ -1785,13 +1837,21 @@ function showMenu(open) {
   if (!open && inside) $("menuButton").focus();
 }
 $("menuButton").onclick = () => showMenu(!menuOpen());
+$("menu").addEventListener("focusout", event => {      // the Tab key has left it
+  if (event.relatedTarget && !event.relatedTarget.closest("#menu, #menuButton")) showMenu(false);
+});
 // Closed before the button does its work, so that a window it opens gives the focus back to the menu button.
 $("menu").addEventListener("click", event => { if (event.target.closest("button")) showMenu(false); }, true);
+let idle = null;      // the finger whose press does nothing else. While it is down, those that join it do nothing either.
 window.addEventListener("pointerdown", event => {
   if (!menuOpen() || event.target.closest("#menu, #menuButton")) return;
   showMenu(false);
-  if (event.target === canvas) event.stopPropagation();      // this press does nothing else
+  if (event.target !== canvas) return;
+  idle = event.pointerId;
+  event.stopPropagation();
 }, true);
+for (const type of ["pointerup", "pointercancel"])
+  window.addEventListener(type, event => { if (event.pointerId === idle) idle = null; }, true);
 
 $("closeCatalog").onclick = closeCatalog;
 window.addEventListener("keydown", event => {
@@ -1814,17 +1874,17 @@ window.addEventListener("keydown", event => {
   if (event.target === $("findText") && filters.text) {      // the first Escape only clears the search
     event.preventDefault();
     filters.text = "";
-    renderCatalog();
+    showChoice();
   } else closeCatalog();
 });
 for (const [key, id] of Object.entries(FILTER_FIELDS))
-  $(id).addEventListener("input", () => { filters[key] = $(id).value; renderCatalog(); });
+  $(id).addEventListener("input", () => { filters[key] = $(id).value; showChoice(); });
 $("moreFilters").onclick = () => $("moreFilters").setAttribute("aria-expanded", $("filters").classList.toggle("open"));
-$("clearFilters").onclick = () => { filters = { text: "", artist: "", kind: "", complexity: "" }; renderCatalog(); };
-$("orderBy").addEventListener("input", () => { order = { by: $("orderBy").value, down: false }; renderCatalog(); });
+$("clearFilters").onclick = () => { filters = { text: "", artist: "", kind: "", complexity: "" }; showChoice(); };
+$("orderBy").addEventListener("input", () => { order = { by: $("orderBy").value, down: false }; showChoice(); });
 for (const button of document.querySelectorAll("#table [data-by]")) button.onclick = () => {
   order = { by: button.dataset.by, down: order.by === button.dataset.by && !order.down };
-  renderCatalog();
+  showChoice();
 };
 $("viewGallery").onclick = () => showAs("gallery");
 $("viewTable").onclick = () => showAs("table");
@@ -1882,16 +1942,20 @@ function grip() {      // of the first two fingers
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) };
 }
 
-// Two fingers beside the picture enlarge the whole page. Then the picture leaves its gestures to the browser, or
-// nothing in sight could make the page small again.
+// Two fingers beside the picture enlarge the whole page. Once little else is in sight than the picture, it leaves its
+// gestures to the browser, or nothing could make the page small again. Two fingers need some 60 pixels.
 let enlarged = false;
 window.visualViewport?.addEventListener("resize", () => {
-  enlarged = window.visualViewport.scale > 1.01;
+  const { scale } = window.visualViewport, page = document.documentElement;
+  enlarged = scale > 1.01 && page.clientWidth / scale < canvas.clientWidth + 60 && page.clientHeight / scale < canvas.clientHeight + 60;
   document.body.classList.toggle("enlarged", enlarged);
 });
 
 canvas.addEventListener("pointerdown", event => {
-  if (!kit || event.button !== 0 || strayPress(event)) return;
+  if (!kit || event.button !== 0) return;
+  if (event.isPrimary) idle = null;      // its end may have got lost
+  if (strayPress(event)) idle = event.pointerId;
+  if (idle !== null) return;
   canvas.setPointerCapture(event.pointerId);
   const { offsetX: x, offsetY: y } = event;
   if (event.isPrimary) {      // the first finger down; whatever is left of an earlier press has lost its end

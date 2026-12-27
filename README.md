@@ -49,6 +49,8 @@ bottom of the window.
   back too, even if the file has another name.
 - Two windows of the same browser with the same picture show the same painting. What you paint in one of them
   clears the undo steps of the other.
+- Grey areas can stay grey. Once everything else is painted, the page says so, and the picture can be saved. If you
+  want to paint a grey area, tap it with another colour, and the page names its paint.
 - On the printed template, regions too small for a readable number have none. The print window says how many
   that are on the paper you choose. Larger paper has room for more numbers.
 - Browsers limit the size of a picture. A kit with more than about 268 million pixels, or fewer in
