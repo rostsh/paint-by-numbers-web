@@ -41,7 +41,8 @@ try {
   $server.Start()
   foreach ($name in $browsers.Keys) {
     if (-not (Test-Path $browsers[$name])) { "skipped  $name is not installed"; continue }
-    $arguments = '--headless=new', '--disable-gpu', '--no-first-run', "--user-data-dir=`"$scratch\$name`"",
+    # The browsers speak Spanish, so that a page that ignores the browser's language does not pass.
+    $arguments = '--headless=new', '--disable-gpu', '--no-first-run', '--accept-lang=es-MX,es', "--user-data-dir=`"$scratch\$name`"",
       "http://localhost:$port/tests/page-test.html?$name"
     [void][IO.Directory]::CreateDirectory("$scratch\$name")
     $processes[$name] = Start-Process $browsers[$name] -ArgumentList $arguments -PassThru `

@@ -97,7 +97,7 @@ side by side. To correct a text, change it there. Some page tests quote texts an
 
 A further language needs four things:
 
-1. An entry in `LANGUAGES`, just above the table.
+1. An entry in `LANGUAGES`, just above the table. Its code is in lower case and has no region, as in `pt`.
 2. A text in every entry of `TEXTS`.
 3. The names in `catalog\pictures.json`, followed by a new build of the catalog.
 4. The number of its forms in the test "every text has every language" in `tests\page-test.html`. This test

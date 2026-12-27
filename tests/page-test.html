@@ -659,8 +659,8 @@ test("the page words the reasons for a failure itself", async w => {
 const choose = (w, code) => set(w, "language", code);
 
 test("the language a page starts in", async w => {
-  for (const [saved, wanted, first] of [["ru", ["en-US"], "ru"], [null, ["es-MX", "en"], "es"], [null, ["de", "fr-CA", "ru-RU", "en"], "ru"],
-    [null, ["RU"], "ru"], [null, ["de"], "en"], [null, [], "en"], ["xx", ["es"], "es"], ["constructor", ["de"], "en"]])
+  for (const [saved, wanted, first] of [["ru", ["en-US"], "ru"], [null, ["es-MX", "en"], "es"], [null, ["xx", "yy-YY", "ru-RU", "en"], "ru"],
+    [null, ["RU"], "ru"], [null, ["xx"], "en"], [null, [], "en"], ["xx", ["es"], "es"], ["constructor", ["xx"], "en"]])
     equal([saved, wanted, w.firstLanguage(saved, wanted)], [saved, wanted, first]);
 });
 
