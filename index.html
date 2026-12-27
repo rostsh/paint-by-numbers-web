@@ -14,7 +14,10 @@
   }
   header, footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
   header { border-bottom: 1px solid #ccc; }
-  footer { border-top: 1px solid #ccc; justify-content: space-between; min-height: 36px; }
+  @media (max-width: 800px) { header { flex-wrap: wrap; } }
+  footer { gap: 16px; min-height: 36px; padding: 4px 12px; border-top: 1px solid #ccc; }
+  #status { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #progress { white-space: nowrap; }
   #fileName { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #555; }
   #zoomText { width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
   button {
@@ -40,11 +43,11 @@
   #fillPicture { grid-column: 1 / -1; }
   #palette {
     overflow-y: auto; padding: 12px; display: grid; align-content: start;
-    grid-template-columns: repeat(4, 1fr); gap: 8px;
+    grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
   }
   .swatch { height: 56px; padding: 0; line-height: 1.15; border-color: rgba(0, 0, 0, .35); }
   .swatch b { display: block; font-size: 19px; }
-  .swatch small { font-size: 11px; }
+  .swatch small { font-size: 11px; white-space: nowrap; }
   .swatch[aria-pressed="true"] { outline: 3px solid #111; outline-offset: 2px; }
 
   /* The catalog covers the painting and the palette. Placed absolutely, it does not push them out of the grid. */
@@ -56,7 +59,8 @@
   #filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; }
   .view { display: flex; align-items: center; gap: 16px; margin-left: auto; }
   #count { color: #555; }
-  #filters input, #filters select { padding: 5px 8px; font: inherit; color: inherit; background: #fff; border: 1px solid #aaa; border-radius: 5px; }
+  input[type="search"], select { padding: 5px 8px; font: inherit; color: inherit; background: #fff; border: 1px solid #aaa; border-radius: 5px; }
+  #language { padding: 1px 4px; }
   .switch { display: flex; }
   .switch button:first-child { border-radius: 5px 0 0 5px; }
   .switch button:last-child { margin-left: -1px; border-radius: 0 5px 5px 0; }
@@ -196,7 +200,11 @@
   </div>
 </section>
 
-<footer><span id="status" role="status"></span><span id="progress"></span></footer>
+<footer>
+  <span id="status" role="status"></span>
+  <span id="progress"></span>
+  <select id="language" data-label="language" autocomplete="off"></select>
+</footer>
 
 <dialog id="ask" aria-labelledby="askText">
   <p id="askText"></p>
@@ -422,7 +430,22 @@ const TEXTS = {
   onlyGrey: { en: "{recipe} (only for grey areas)", ru: "{recipe} (только для серых участков)", es: "{recipe} (solo para las zonas grises)" },
 };
 
-let language = "en";
+// Storage can be blocked. The page then works without remembering.
+function remembered(name) { try { return localStorage.getItem(name); } catch { return null; } }
+function remember(name, value) { try { localStorage.setItem(name, value); } catch { } }
+
+// The language chosen earlier, otherwise the first of the browser's languages that the page has.
+function firstLanguage(saved, wanted) {
+  const codes = [saved, ...wanted].map(code => String(code).split("-")[0].toLowerCase());
+  return codes.find(code => Object.hasOwn(LANGUAGES, code)) || "en";
+}
+let language = firstLanguage(remembered("language"), navigator.languages);
+
+function setLanguage(code) {
+  language = code;
+  remember("language", code);
+  showTexts();
+}
 
 // The text in the current language. A value can be a function, called each time the text is written: that way
 // a name or a reason inside a message changes its language as well.
@@ -463,7 +486,7 @@ function showMessage() {
 
 // Writes everything again. Only the printed recipes are left out, because each print writes them anew.
 function showTexts() {
-  document.documentElement.lang = language;
+  document.documentElement.lang = $("language").value = language;
   document.title = t("pageTitle");
   for (const element of document.querySelectorAll("[data-text]")) element.textContent = t(element.dataset.text);
   for (const element of document.querySelectorAll("[data-hint]")) element.title = t(element.dataset.hint);
@@ -682,7 +705,7 @@ const FILTER_FIELDS = { text: "findText", artist: "findArtist", kind: "findKind"
 let catalog = null;         // its pictures, once it is loaded
 let filters = { text: "", artist: "", kind: "", complexity: "" };      // "" lets every picture through
 let order = { by: "score", down: false };
-let layout = "gallery";     // or "table"
+let layout = remembered("catalog-view") === "table" ? "table" : "gallery";
 
 function make(tag, className, ...content) {
   const element = document.createElement(tag);
@@ -747,7 +770,6 @@ async function openCatalog() {
     return;
   }
   catalogMessage();
-  try { if (localStorage.getItem("catalog-view") === "table") layout = "table"; } catch { }      // storage can be blocked
   offerChoices();
   $("filters").hidden = false;
   renderCatalog();
@@ -817,7 +839,7 @@ function renderCatalog() {
 
 function showAs(name) {
   layout = name;
-  try { localStorage.setItem("catalog-view", name); } catch { }
+  remember("catalog-view", name);
   renderCatalog();
 }
 
@@ -1296,6 +1318,12 @@ new ResizeObserver(() => {
   if (kit && fitted) fit(); else if (kit) viewChanged();
 }).observe(canvas);
 
+for (const [code, name] of Object.entries(LANGUAGES)) {
+  const choice = new Option(name, code);
+  choice.lang = code;
+  $("language").append(choice);
+}
+$("language").addEventListener("input", () => setLanguage($("language").value));
 showTexts();
 </script>
 </body>

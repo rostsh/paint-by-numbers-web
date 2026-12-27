@@ -642,6 +642,157 @@ test("the page words the reasons for a failure itself", async w => {
   equal(text(w, "catalogMessage"), "The catalog could not be loaded: there is no connection to the server. Try again");
 });
 
+// ---------------------------------------------------------------- the switch of the language
+
+// Picks a language in the list at the bottom of the page.
+const choose = (w, code) => set(w, "language", code);
+
+test("the language a page starts in", async w => {
+  for (const [saved, wanted, first] of [["ru", ["en-US"], "ru"], [null, ["es-MX", "en"], "es"], [null, ["de", "fr-CA", "ru-RU", "en"], "ru"],
+    [null, ["RU"], "ru"], [null, ["de"], "en"], [null, [], "en"], ["xx", ["es"], "es"], ["constructor", ["de"], "en"]])
+    equal([saved, wanted, w.firstLanguage(saved, wanted)], [saved, wanted, first]);
+});
+
+test("without a choice, the page follows the browser", async () => {
+  localStorage.clear();
+  const w = await freshPage();
+  equal(w.eval("language"), w.firstLanguage(null, navigator.languages));
+  equal(localStorage.getItem("language"), null);
+});
+
+test("the language is remembered", async w => {
+  choose(w, "ru");
+  const next = await freshPage();
+  equal([text(next, "choose"), by(next, "language").value, next.document.documentElement.lang, next.document.title],
+    ["Выбрать картину...", "ru", "ru", "Картины по номерам — пробная версия"]);
+});
+
+test("a switch works with blocked storage", async w => {
+  Object.defineProperty(w, "localStorage", { get() { throw new Error("blocked"); } });
+  equal(w.remembered("language"), null);
+  choose(w, "es");
+  equal(text(w, "choose"), "Elegir un cuadro...");
+});
+
+test("a switch changes only the texts of a painting", async w => {
+  const state = () => w.eval("JSON.stringify([kit.regions.map(r => r.done), selected.number, highlighting, previewing, view, fitted])");
+  await openText(w, twoRegionKit(), "one.json");
+  by(w, "zoomIn").click();
+  paintLeft(w);
+  w.eval("selected = kit.paints[1], highlighting = true, refresh()");
+  const before = state();
+  choose(w, "ru");
+  equal(state(), before);
+  equal([text(w, "status"), text(w, "progress"), text(w, "recipe"), text(w, "fileName")],
+    ["Закрашено краской 1.", "Закрашено 1 из 2 участков", "2: Blue", "one.json"]);
+  equal([...w.document.querySelectorAll(".swatch small")].map(label => label.textContent), ["готово", "ещё 1"]);
+  choose(w, "es");
+  equal([text(w, "status"), text(w, "progress")], ["Zona pintada con el color 1.", "1 de 2 zonas pintadas"]);
+});
+
+test("a reason inside a message changes too", async w => {
+  await openText(w, "{}", "bad.json");
+  choose(w, "ru");
+  equal(text(w, "status"), "Не открывается «bad.json»: это не файл набора");
+});
+
+test("a page from disk explains itself in every language", async w => {
+  const asked = withCatalog(w);
+  w.onDisk = () => true;
+  by(w, "choose").click();
+  choose(w, "ru");
+  starts(text(w, "catalogMessage"), "Каталог работает только на сайте");
+  equal([by(w, "catalogMessage").querySelector("a").textContent, asked], ["Открыть сайт", []]);
+});
+
+// The words on the page that do not come from the table, apart from names out of kits and catalogs.
+function strayWords(w) {
+  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "1: Red", "one.json", ...pictures.flatMap(p => [p.name, p.artist])]);
+  const seen = [w.document.title];
+  for (const element of w.document.querySelectorAll("body, body *:not(script)")) {
+    for (const node of element.childNodes) if (node.nodeType === 3) seen.push(node.data);
+    for (const name of ["title", "aria-label", "placeholder", "alt"]) seen.push(element.getAttribute(name) || "");
+  }
+  return seen.filter(one => {
+    let rest = one, before;
+    do { before = rest; rest = rest.replace(/\u27e6[^\u27e6\u27e7]*\u27e7/g, ""); } while (rest !== before);
+    return /\p{L}/u.test(rest) && !own.has(rest.trim());
+  });
+}
+
+test("every word comes from the table", async w => {
+  w.eval('LANGUAGES.xx = "xx"; for (const texts of Object.values(TEXTS)) texts.xx = `\u27e6${[texts.en].flat().at(-1)}\u27e7`');
+  const check = (state, write = () => {}) => { w.setLanguage("xx"); write(); equal([state, strayWords(w)], [state, []]); w.setLanguage("en"); };
+  check("start page");
+  withCatalog(w, { missing: ["catalog/catalog.en.json", "catalog/catalog.xx.json"] });
+  by(w, "choose").click();
+  await until(() => by(w, "catalogMessage").querySelector("button"));
+  check("no catalog");
+  by(w, "closeCatalog").click();
+  await openedCatalog(w);
+  check("gallery");
+  by(w, "viewTable").click();
+  set(w, "findText", "picasso");
+  check("table without a match");
+  await openText(w, twoRegionKit(), "one.json");
+  paintLeft(w);
+  w.eval('kit.regions[1].kind = "grey"');      // so that paint 2 is only for grey areas
+  check("painting and printed sheet", () => w.writeRecipes(true));
+  const answer = openText(w, twoRegionKit(), "one.json");
+  await until(() => by(w, "ask").open);
+  check("question");
+  by(w, "keep").click();
+  await answer;
+});
+
+test("the bottom line keeps its height", async w => {
+  const footer = w.document.querySelector("footer"), height = footer.offsetHeight;
+  equal(height, 36);
+  await openText(w, twoRegionKit(), "one.json");
+  for (const width of [1200, 800]) for (const code of ["en", "ru", "es"]) {
+    w.frameElement.width = width;
+    choose(w, code);
+    w.say("tooSmall", { count: 138 });
+    equal([width, code, footer.offsetHeight, by(w, "status").title], [width, code, height, text(w, "status")]);
+    equal([width, code, Math.round(by(w, "language").getBoundingClientRect().right)], [width, code, width - 12]);
+  }
+});
+
+test("the palette keeps its columns", async w => {
+  const data = JSON.parse(twoRegionKit());
+  data.paints = Array.from({ length: 48 }, (_, i) => ({ ...data.paints[0], number: i + 1 }));
+  data.regions = Array(204).fill(data.regions[0]);
+  await openText(w, JSON.stringify(data), "many.json");
+  const palette = by(w, "palette"), columns = () => w.getComputedStyle(palette).gridTemplateColumns, before = columns();
+  for (const code of ["en", "ru", "es"]) {
+    choose(w, code);
+    const label = palette.querySelector("small");
+    equal([code, columns(), palette.scrollWidth <= palette.clientWidth, label.getClientRects().length], [code, before, true, 1]);
+  }
+});
+
+test("the header stays one line high, and a fitted picture stays fitted when it grows", async w => {
+  const header = w.document.querySelector("header"), centred = () => w.eval("Math.abs(view.y - (canvas.clientHeight - kit.height * view.scale) / 2) < 1");
+  await openText(w, twoRegionKit(), "one.json");
+  const height = header.offsetHeight;
+  for (const code of ["ru", "es"]) { choose(w, code); equal([code, header.offsetHeight], [code, height]); }
+  choose(w, "en");
+  w.frameElement.width = 1000;
+  await until(centred);
+  choose(w, "ru");
+  equal(header.offsetHeight > height, true);
+  await until(centred);
+});
+
+test("the page fits half a laptop screen", async w => {
+  await openText(w, twoRegionKit(), "one.json");
+  for (const width of [768, 683]) for (const code of ["en", "ru", "es"]) {
+    w.frameElement.width = width;
+    choose(w, code);
+    equal([width, code, w.document.documentElement.scrollWidth <= width], [width, code, true]);
+  }
+});
+
 runAll();
 </script>
 </body>
