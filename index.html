@@ -237,9 +237,9 @@
   @media (max-width: 600px) {
     #table thead { display: none; }
     #table :is(table, tbody) { display: block; }
-    #table tr { display: block; min-height: 82px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow: hidden; }
+    #table tr { display: block; min-height: 82px; padding: 8px 0 8px 116px; border-bottom: 1px solid var(--line); overflow: hidden; }
     #table td { display: inline-block; padding: 0 12px 0 0; border: 0; }
-    #table td:first-child { float: left; width: 116px; min-height: 66px; }      /* also before its picture has come */
+    #table td:first-child { float: left; width: 116px; min-height: 66px; margin-left: -116px; }      /* also before its picture has come */
     #table td:nth-child(2) { display: flow-root; }
     #table td:empty { display: none; }
     #table td[data-words] { font-size: 0; }

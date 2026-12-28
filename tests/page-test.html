@@ -2016,6 +2016,20 @@ test("the filters can be read on a low phone", async w => {
   for (const id of ["findArtist", "findKind", "findGenre", "findCollection", "findComplexity", "orderBy"]) equal([id, by(w, id).offsetWidth >= 130], [id, true]);
 });
 
+test("on a phone, the facts of a picture stay beside its small picture", async w => {
+  w = await freshPage({ list: pictures.map(p => ({ ...p, collection: "A gallery with a rather long name" })) });
+  await until(() => cards(w).length === 5);
+  by(w, "viewTable").click();
+  for (const width of [320, 390, 560]) {
+    size(w, width, 640);
+    for (const row of w.document.querySelectorAll("#table tbody tr")) {
+      const [small, ...facts] = [...row.cells].filter(shown).map(cell => cell.getBoundingClientRect());
+      equal([width, row.dataset.id, small.left >= 0, facts.length >= 5, facts.every(fact => fact.left >= small.right - 1 && fact.right <= width)],
+        [width, row.dataset.id, true, true, true]);
+    }
+  }
+});
+
 test("a new choice shows the catalog from its beginning", async w => {
   const many = Array.from({ length: 60 }, (_, i) => picture(`p${i}`, `Picture ${i}`, i % 2 ? "A" : "B", "painting", 36, "easy", i));
   w = await freshPage({ list: many });
