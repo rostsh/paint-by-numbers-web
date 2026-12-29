@@ -316,6 +316,59 @@ test("a missing kit leaves everything as it was", async w => {
   equal(w.eval("kit.name"), "one");
 });
 
+// The page may have been open since before the picture was replaced, or the browser may keep the earlier list.
+const replaced = { missing: [kitAddress("rye-24")],
+                   list: [...pictures.filter(p => p.id !== "rye-24"), { ...pictures[1], id: "rye-12", paints: 12, kit: "kits/rye-12.json" }] };
+
+test("a picture that has been replaced leads to the new list", async w => {
+  await openedCatalog(w);
+  withCatalog(w, replaced);
+  const answer = w.fetch, asked = [];
+  w.fetch = (address, options) => { asked.push([address, options?.cache || ""]); return answer(address); };
+  card(w, "rye-24").focus();
+  card(w, "rye-24").click();
+  await until(() => text(w, "status").startsWith("Could not open"));
+  equal(text(w, "status"), "Could not open Rye (24 paints): it is no longer in the catalog. The list is up to date now.");
+  equal(asked, [[kitAddress("rye-24"), ""], [namesAddress("en"), "no-cache"]]);
+  equal(cards(w).sort(), ["cafe", "roofs", "rye-12", "rye-36", "sunrise"]);
+  equal([shown(by(w, "catalog")), w.eval("kit"), w.document.activeElement.id], [true, null, "catalog"]);
+  card(w, "rye-12").click();
+  await until(() => w.eval("kit?.id") === "rye-12");
+});
+
+test("a new list keeps the filters that still have something to choose", async w => {
+  await openedCatalog(w);
+  set(w, "findArtist", "Claude Monet");
+  set(w, "findKind", "painting");
+  withCatalog(w, { ...without("sunrise"), missing: [kitAddress("sunrise")] });
+  card(w, "sunrise").click();
+  await until(() => text(w, "status").startsWith("Could not open"));
+  equal([by(w, "findArtist").value, by(w, "findKind").value, cards(w)], ["", "painting", ["rye-24", "rye-36"]]);
+});
+
+test("without a new list the reason stays the missing kit", async w => {
+  await openedCatalog(w);
+  withCatalog(w, { missing: [kitAddress("rye-24"), namesAddress("en")] });
+  card(w, "rye-24").click();
+  await until(() => text(w, "status").startsWith("Could not open"));
+  equal(text(w, "status"), "Could not open Rye (24 paints): the server answered 404");
+  equal(cards(w).length, 5);
+});
+
+test("a new list that comes late does not disturb the next picture", async w => {
+  const list = later();
+  await openedCatalog(w);
+  withCatalog(w, { ...replaced, slow: { [namesAddress("en")]: list.promise } });
+  card(w, "rye-24").click();
+  await pause(50);
+  card(w, "sunrise").click();
+  await until(() => w.eval("kit"));
+  const line = text(w, "status");
+  list.arrive();
+  await pause(100);
+  equal([w.eval("kit.id"), shown(by(w, "catalog")), text(w, "status")], ["sunrise", false, line]);
+});
+
 test("the last pick wins", async w => {
   const rye = later();
   await openedCatalog(w, { slow: { [kitAddress("rye-24")]: rye.promise } });

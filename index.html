@@ -577,6 +577,11 @@ const TEXTS = {
     es: "la versión {version} del kit no es compatible; solo lo son la 2 y la 3",
   },
   serverAnswer: { en: "the server answered {status}", ru: "сервер вернул ошибку {status}", es: "el servidor respondió {status}" },
+  hasLeft: {
+    en: "it is no longer in the catalog. The list is up to date now.",
+    ru: "этой картины больше нет в каталоге. Список обновлён.",
+    es: "ya no está en el catálogo. La lista se ha actualizado.",
+  },
   noConnection: { en: "there is no connection to the server", ru: "нет связи с сервером", es: "no hay conexión con el servidor" },
   unreadable: { en: "the file cannot be read", ru: "файл не читается", es: "no se puede leer el archivo" },
   catalogFormat: { en: "it has an unknown format", ru: "неизвестный формат", es: "el archivo tiene un formato desconocido" },
@@ -1165,9 +1170,9 @@ function make(tag, className, ...content) {
 // Browsers do not let a page opened from disk read the files beside it.
 function onDisk() { return location.protocol === "file:"; }
 
-async function fetchText(address) {
+async function fetchText(address, options) {
   const brokenOff = error => { console.warn(error); throw new Failure("noConnection"); };
-  const answer = await fetch(address).catch(brokenOff);
+  const answer = await fetch(address, options).catch(brokenOff);
   if (!answer.ok) throw new Failure("serverAnswer", { status: answer.status });
   return answer.text().catch(brokenOff);
 }
@@ -1199,6 +1204,12 @@ function openCatalog(event) {      // without an event the page opens it by itse
   loadCatalog();
 }
 
+async function fetchPictures(code, options) {
+  const data = JSON.parse(await fetchText(`catalog/catalog.${code}.json`, options));
+  if (data.format !== "paint-catalog" || data.version !== 1) throw new Failure("catalogFormat");
+  return data.pictures.map(p => ({ genre: "", collection: "", added: "", ...p }));      // a browser may keep a list from before these for a while
+}
+
 // Fetches the catalog with names in the current language. An answer that comes after a further switch is dropped.
 // If the first catalog fails, the reader can try again; if only new names fail, the present ones stay.
 async function loadCatalog() {
@@ -1215,10 +1226,9 @@ async function loadCatalog() {
   }
   if (!catalog) catalogMessage(() => [t("loadingCatalog")]);
   const wanted = language, dropped = () => wanted !== language || namesLanguage === language;
-  let data;
+  let pictures;
   try {
-    data = JSON.parse(await fetchText(`catalog/catalog.${wanted}.json`));
-    if (data.format !== "paint-catalog" || data.version !== 1) throw new Failure("catalogFormat");
+    pictures = await fetchPictures(wanted);
   } catch (error) {
     if (dropped()) return;
     const reason = reasonOf(error);
@@ -1231,13 +1241,27 @@ async function loadCatalog() {
     return;
   }
   if (dropped()) return;
-  catalog = data.pictures.map(p => ({ genre: "", collection: "", added: "", ...p }));      // a browser may keep a list from before these for a while
+  catalog = pictures;
   namesLanguage = language;
   filters.text = filters.artist = filters.collection = "";      // words of the former language
   $("filters").hidden = false;
   catalogMessage();
   if (message?.key === "namesFailed") say();
   showTexts();
+}
+
+// A picture whose kit is missing may have been replaced since the page got its list. Then the page takes the new list,
+// past the copy that the browser keeps for some minutes. Returns whether the picture is gone from it.
+async function hasLeft(picture) {
+  const code = namesLanguage, pictures = await fetchPictures(code, { cache: "no-cache" }).catch(() => null);
+  if (!pictures || code !== namesLanguage || pictures.some(p => p.id === picture.id)) return false;
+  catalog = pictures;
+  offerChoices();
+  for (const [key, id] of Object.entries(FILTER_FIELDS))      // a filter whose choice is gone would hide everything
+    if (key !== "text" && ![...$(id).options].some(option => option.value === filters[key])) filters[key] = "";
+  renderCatalog();
+  if (!$("catalog").hidden && document.activeElement === document.body) $("catalog").focus();      // its card is gone
+  return true;
 }
 
 function closeCatalog() {
@@ -1260,7 +1284,9 @@ async function pick(picture) {
     },
     heading: () => [now().name, now().artist].filter(Boolean).join(", "),
     name: picture.id,
-    load: () => fetchText(`catalog/${picture.kit}`),
+    load: () => fetchText(`catalog/${picture.kit}`).catch(async error => {
+      throw error.values?.status === 404 && await hasLeft(picture) ? new Failure("hasLeft") : error;
+    }),
   });
 }
 

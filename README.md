@@ -102,6 +102,9 @@ This needs Windows, and a copy of this repository on your computer.
    run `python -m http.server 8000` in this folder and open http://localhost:8000.
 5. Commit and push. GitHub publishes the page a minute or so later.
 
+If you replace a picture, a page that is still open keeps offering the old one. As soon as someone clicks it, the
+page fetches the new list and says that the picture is no longer in the catalog.
+
 Save `pictures.json` as UTF-8, so that Russian and Spanish letters survive.
 
 The genres are those of the [hierarchy of genres](https://en.wikipedia.org/wiki/Hierarchy_of_genres), and
