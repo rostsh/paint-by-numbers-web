@@ -113,6 +113,7 @@
   #table th { position: sticky; top: 0; padding: 8px 10px; text-align: left; background: var(--page); box-shadow: inset 0 -1px #999; }
   #table td { padding: 7px 10px; border-bottom: 1px solid var(--line); }
   #table td:first-child { width: 124px; }
+  #table :is(td:last-child, .level) { white-space: nowrap; }
   #table img { display: block; width: auto; height: auto; max-width: 104px; max-height: 66px; margin: auto; }
   #table button { min-height: 0; padding: 0; font-weight: 600; text-align: left; background: none; border: 0; }
   #table tbody tr { cursor: pointer; }
@@ -221,6 +222,7 @@
   @media (max-height: 480px) {
     #gallery { --mat: 84px; }
     .card .mat { margin-bottom: 5px; }
+    .card .added { display: none; }      /* so that a whole card fits */
   }
   /* One line of filters leaves room for the pictures. What does not fit scrolls sideways, and the last one in view is cut off. */
   @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
@@ -229,12 +231,8 @@
       overflow-x: auto; scrollbar-width: none; margin: -3px; padding: 3px;      /* room for the ring of the focus */
     }
   }
-  @media (max-width: 760px) {
-    #table :is(th, td) { padding-left: 5px; padding-right: 5px; }
-    #table td:first-child { width: 114px; }
-  }
-  /* The table becomes a list: the small picture, and beside it the name above the facts. */
-  @media (max-width: 600px) {
+  /* Where its columns do not fit, the table becomes a list: the small picture, and beside it the name above the facts. */
+  @media (max-width: 1000px) {
     #table thead { display: none; }
     #table :is(table, tbody) { display: block; }
     #table tr { display: block; min-height: 82px; padding: 8px 0 8px 116px; border-bottom: 1px solid var(--line); overflow: hidden; }
@@ -341,6 +339,7 @@
       <select id="findComplexity" data-label="complexity"></select>
       <select id="orderBy" data-label="order">
         <option value="score" data-text="byScore"></option>
+        <option value="added" data-text="byAdded"></option>
         <option value="paints" data-text="byPaints"></option>
         <option value="name" data-text="byName"></option>
         <option value="artist" data-text="byArtist"></option>
@@ -369,6 +368,7 @@
         <th><button data-by="collection" data-text="collection"></button></th>
         <th><button data-by="paints" data-text="paints"></button></th>
         <th><button data-by="score" data-text="complexity"></button></th>
+        <th><button data-by="added" data-text="added"></button></th>
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -492,8 +492,11 @@ const TEXTS = {
   collection: { en: "Collection", ru: "Коллекция", es: "Colección" },
   paints: { en: "Paints", ru: "Краски", es: "Colores" },
   complexity: { en: "Complexity", ru: "Сложность", es: "Dificultad" },
+  added: { en: "Added", ru: "Добавлено", es: "Añadido" },
+  addedOn: { en: "Added {day}", ru: "Добавлено {day}", es: "Añadido el {day}" },
   order: { en: "Order", ru: "Порядок", es: "Orden" },
   byScore: { en: "By complexity", ru: "По сложности", es: "Por dificultad" },
+  byAdded: { en: "By date added", ru: "По дате добавления", es: "Por fecha de adición" },
   byPaints: { en: "By number of paints", ru: "По числу красок", es: "Por número de colores" },
   byName: { en: "By name", ru: "По названию", es: "Por título" },
   byArtist: { en: "By artist", ru: "По автору", es: "Por artista" },
@@ -1228,7 +1231,7 @@ async function loadCatalog() {
     return;
   }
   if (dropped()) return;
-  catalog = data.pictures.map(p => ({ genre: "", collection: "", ...p }));      // a browser may keep a list from before the genres for a while
+  catalog = data.pictures.map(p => ({ genre: "", collection: "", added: "", ...p }));      // a browser may keep a list from before these for a while
   namesLanguage = language;
   filters.text = filters.artist = filters.collection = "";      // words of the former language
   $("filters").hidden = false;
@@ -1288,6 +1291,9 @@ function matches(p) {
     && ["kind", "genre", "collection", "complexity"].every(key => !filters[key] || p[key] === filters[key]);
 }
 
+// The time of adding starts with the newest, everything else with the lowest or the first letter.
+const orderBy = by => ({ by, down: by === "added" });
+
 // Pictures without an artist or collection come last, and equal ones stand by complexity, whichever way the order goes.
 function compare(a, b) {
   const [x, y] = [a, b].map(p => order.by === "kind" ? t(p.kind) : order.by === "genre" ? genreOf(p) : p[order.by]);
@@ -1343,6 +1349,13 @@ function thumbnail(picture) {
 
 const genreOf = picture => picture.genre && t(picture.genre);
 
+// The day out of a time such as "2026-12-28 18:08". It is the same day for visitors in every time zone.
+const dayForms = {};
+function dayOf(picture) {
+  dayForms[language] ??= new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
+  return picture.added && dayForms[language].format(new Date(`${picture.added.slice(0, 10)}T00:00Z`));
+}
+
 function levelMark(picture) {      // one to three filled squares and the word
   const squares = LEVELS.map((_, i) => make("i", i <= LEVELS.indexOf(picture.complexity) ? "on" : ""));
   return make("span", "level", ...squares, t(picture.complexity));
@@ -1357,7 +1370,7 @@ function galleryCard(picture) {
   const card = make("button", "card", make("span", "mat", thumbnail(picture)), make("strong", "", picture.name),
     make("span", "quiet", picture.artist || "\u00a0"),
     make("span", "facts", make("span", "", t("paintCount", { count: picture.paints })), levelMark(picture), make("span", "quiet", t(picture.kind))),
-    ...begunMark(picture));
+    ...picture.added ? [make("span", "quiet added", t("addedOn", { day: dayOf(picture) }))] : [], ...begunMark(picture));
   card.dataset.id = picture.id;
   card.onclick = () => pick(picture);
   return card;
@@ -1367,8 +1380,10 @@ function tableRow(picture) {
   const cell = (...content) => make("td", "", ...content);
   const paints = cell(String(picture.paints));
   paints.dataset.words = t("paintCount", { count: picture.paints });      // for the list, which has no headings
+  const added = cell(dayOf(picture));
+  if (picture.added) added.dataset.words = t("addedOn", { day: dayOf(picture) });
   const row = make("tr", "", cell(thumbnail(picture)), cell(make("button", "", picture.name), ...begunMark(picture)), cell(picture.artist),
-    cell(t(picture.kind)), cell(genreOf(picture)), ...hasCollections() ? [cell(picture.collection)] : [], paints, cell(levelMark(picture)));
+    cell(t(picture.kind)), cell(genreOf(picture)), ...hasCollections() ? [cell(picture.collection)] : [], paints, cell(levelMark(picture)), added);
   row.dataset.id = picture.id;
   row.onclick = () => pick(picture);      // a click on the button gets here as well
   return row;
@@ -1974,9 +1989,9 @@ for (const [key, id] of Object.entries(FILTER_FIELDS))
   $(id).addEventListener("input", () => { filters[key] = $(id).value; showChoice(); });
 $("moreFilters").onclick = () => $("moreFilters").setAttribute("aria-expanded", $("filters").classList.toggle("open"));
 $("clearFilters").onclick = () => { filters = { ...NO_FILTERS }; showChoice(); };
-$("orderBy").addEventListener("input", () => { order = { by: $("orderBy").value, down: false }; showChoice(); });
+$("orderBy").addEventListener("input", () => { order = orderBy($("orderBy").value); showChoice(); });
 for (const button of document.querySelectorAll("#table [data-by]")) button.onclick = () => {
-  order = { by: button.dataset.by, down: order.by === button.dataset.by && !order.down };
+  order = order.by === button.dataset.by ? { ...order, down: !order.down } : orderBy(button.dataset.by);
   showChoice();
 };
 $("viewGallery").onclick = () => showAs("gallery");

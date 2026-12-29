@@ -185,6 +185,10 @@ $entries = @(foreach ($item in $list) {
   $ids[$id] = $true
   if ($kinds -cnotcontains $item.kind) { $problems.Add("${id}: the kind is '$($item.kind)', but has to be one of $($kinds -join ', ')") }
   if ($genres -cnotcontains $item.genre) { $problems.Add("${id}: the genre is '$($item.genre)', but has to be one of $($genres -join ', ')") }
+  $time = [DateTime]::MinValue
+  if (-not [DateTime]::TryParseExact("$($item.added)", 'yyyy-MM-dd HH:mm', $invariant, 'None', [ref]$time)) {
+    $problems.Add("${id}: the time of adding is '$($item.added)', but has to be one such as 2026-12-28 18:08")
+  }
   $name = Get-Texts $item.name 'name' $id
   $artist = @{}
   if ($null -ne $item.artist) { $artist = Get-Texts $item.artist 'artist' $id }
@@ -205,7 +209,7 @@ $entries = @(foreach ($item in $list) {
     if ($kit -and $kit.format -cne 'paint-kit') { $problems.Add("${id}: $file is not a kit file") }
     elseif ($kit -and 2, 3 -notcontains $kit.version) { $problems.Add("${id}: $file has kit version $($kit.version), only 2 and 3 are supported") }
   }
-  [pscustomobject]@{ Id = $id; File = $file; Kind = $item.kind; Genre = $item.genre; Name = $name; Artist = $artist; Collection = $collection
+  [pscustomobject]@{ Id = $id; File = $file; Kind = $item.kind; Genre = $item.genre; Added = $item.added; Name = $name; Artist = $artist; Collection = $collection
     Kit = $null; Score = 0; Thumbnail = $null }
 })
 if (-not $entries.Count) { $problems.Add("$listFile has no entries") }
@@ -243,6 +247,7 @@ foreach ($language in $languages) {
     '{"id":' + (ConvertTo-JsonString $entry.Id) + ',"name":' + (ConvertTo-JsonString $text.Name) +
       ',"artist":' + (ConvertTo-JsonString $text.Artist) + ',"kind":' + (ConvertTo-JsonString $entry.Kind) +
       ',"genre":' + (ConvertTo-JsonString $entry.Genre) + ',"collection":' + (ConvertTo-JsonString $text.Collection) +
+      ',"added":' + (ConvertTo-JsonString $entry.Added) +
       ',"paints":' + @($entry.Kit.paints).Count + ',"complexity":"' + (Get-Level $entry.Score) +
       '","score":' + $entry.Score.ToString('0.0', $invariant) + ',"kit":' + (ConvertTo-JsonString "kits/$($entry.File)") +
       ',"thumb":' + (ConvertTo-JsonString "thumbs/$($entry.Id).jpg") +

@@ -73,7 +73,7 @@ This needs Windows, and a copy of this repository on your computer.
 2. Add an entry to `catalog\pictures.json`:
 
    ```json
-   { "id": "rye-36", "kit": "rye-36.json", "kind": "painting", "genre": "landscape", "settings": "",
+   { "id": "rye-36", "kit": "rye-36.json", "kind": "painting", "genre": "landscape", "added": "2026-12-26 14:58", "settings": "",
      "name": { "en": "Rye", "ru": "Рожь", "es": "Centeno" },
      "artist": { "en": "Ivan Shishkin", "ru": "Иван Шишкин", "es": "Iván Shishkin" } }
    ```
@@ -84,6 +84,7 @@ This needs Windows, and a copy of this repository on your computer.
    | `kit` | The name of the file in `catalog\kits`, with the same upper-case and lower-case letters |
    | `kind` | `painting`, `drawing` or `photograph` |
    | `genre` | `history`, `portrait`, `everyday`, `landscape`, `animals` or `still-life`. See below. |
+   | `added` | Day and time of publishing, such as `2026-12-28 18:08`. The page shows the day and sorts by the time, so a picture that is published later needs the later time. |
    | `settings` | Optional: a note on how the kit was made |
    | `name` | The name of the picture. `en` is required, and `ru` and `es` stand beside it. In a language without a name, the page shows the English one. |
    | `artist` | Optional, in the same form |

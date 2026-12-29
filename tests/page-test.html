@@ -176,16 +176,16 @@ test("a second file while the question is open is ignored", async w => {
 // ---------------------------------------------------------------- the catalog
 
 const kitAddress = id => `catalog/kits/${id}.json`;
-const picture = (id, name, artist, kind, paints, complexity, score, genre = "landscape", collection = "") => ({
-  id, name, artist, kind, genre, collection, paints, complexity, score,
+const picture = (id, name, artist, kind, paints, complexity, score, added, genre = "landscape", collection = "") => ({
+  id, name, artist, kind, genre, collection, added, paints, complexity, score,
   kit: `kits/${id}.json`, thumb: `thumbs/${id}.jpg`, width: 480, height: 270 });
 const oddName = 'Caf\u00e9 <b>"\u0416"</b> & Co';
 const pictures = [
-  picture("rye-36", "Rye", "Ivan Shishkin", "painting", 36, "medium", 118.8, "landscape", "Fields"),
-  picture("rye-24", "Rye", "Ivan Shishkin", "painting", 24, "medium", 110.7, "landscape", "Fields"),
-  picture("sunrise", "Impression, Sunrise", "Claude Monet", "painting", 36, "easy", 60.3),
-  picture("roofs", "Rooftops", "", "photograph", 36, "medium", 104.7, "everyday"),
-  picture("cafe", oddName, "Zo\u00eb", "drawing", 12, "hard", 150.2, "still-life", "At home"),
+  picture("rye-36", "Rye", "Ivan Shishkin", "painting", 36, "medium", 118.8, "2026-12-26 14:58", "landscape", "Fields"),
+  picture("rye-24", "Rye", "Ivan Shishkin", "painting", 24, "medium", 110.7, "2026-12-26 15:29", "landscape", "Fields"),
+  picture("sunrise", "Impression, Sunrise", "Claude Monet", "painting", 36, "easy", 60.3, "2026-12-28 18:08"),
+  picture("roofs", "Rooftops", "", "photograph", 36, "medium", 104.7, "2026-12-28 18:08", "everyday"),
+  picture("cafe", oddName, "Zo\u00eb", "drawing", 12, "hard", 150.2, "2026-12-27 19:40", "still-life", "At home"),
 ];
 // Name, artist and collection in other languages. A picture or language that is not here has the English ones.
 const names = {
@@ -548,9 +548,9 @@ test("without a collection, nothing speaks of collections", async w => {
     w.eval("catalog.forEach(p => p.collection = ''), showTexts()");      // the Russian names of the tests have some
     by(w, "viewTable").click();
     equal([code, shown(by(w, "findGenre")), shown(by(w, "findCollection")), shown(heading(w, "collection"))], [code, true, false, false]);
-    equal(orders(w), ["score", "paints", "name", "artist", "kind", "genre"]);
+    equal(orders(w), ["score", "added", "paints", "name", "artist", "kind", "genre"]);
     const row = w.document.querySelector('#table [data-id="rye-24"]');
-    equal([row.cells.length, row.querySelector("[data-words]").textContent], [7, "24"]);
+    equal([row.cells.length, row.querySelector("[data-words]").textContent], [8, "24"]);
   }
 });
 
@@ -602,7 +602,7 @@ test("the order by artist, both ways", async w => {
 
 test("the order by genre and by collection", async w => {
   await openedCatalog(w);
-  equal(orders(w), ["score", "paints", "name", "artist", "kind", "genre", "collection"]);
+  equal(orders(w), ["score", "added", "paints", "name", "artist", "kind", "genre", "collection"]);
   set(w, "orderBy", "genre");
   equal(cards(w), ["roofs", "sunrise", "rye-24", "rye-36", "cafe"]);
   by(w, "viewTable").click();
@@ -610,6 +610,42 @@ test("the order by genre and by collection", async w => {
   equal([rows(w), by(w, "orderBy").value], [["cafe", "rye-24", "rye-36", "sunrise", "roofs"], "collection"]);
   heading(w, "collection").click();
   equal(rows(w), ["rye-24", "rye-36", "cafe", "sunrise", "roofs"]);      // those without one stay last
+});
+
+test("the order by the time of adding, the newest first", async w => {
+  await openedCatalog(w);
+  const newest = ["sunrise", "roofs", "cafe", "rye-24", "rye-36"];      // the two rye fields came on the same day
+  set(w, "orderBy", "added");
+  equal(cards(w), newest);
+  by(w, "viewTable").click();
+  const sorted = () => heading(w, "added").closest("th").getAttribute("aria-sort");
+  equal([rows(w), sorted()], [newest, "descending"]);
+  heading(w, "added").click();
+  equal([rows(w), sorted()], [["rye-36", "rye-24", "cafe", "sunrise", "roofs"], "ascending"]);
+  heading(w, "name").click();
+  equal(heading(w, "name").closest("th").getAttribute("aria-sort"), "ascending");
+  heading(w, "added").click();
+  equal([rows(w), sorted(), by(w, "orderBy").value], [newest, "descending", "added"]);
+});
+
+test("the page shows the day of adding, without the time", async w => {
+  await openedCatalog(w);
+  const day = () => card(w, "cafe").querySelector(".added").textContent;
+  equal(day(), "Added Dec 27, 2026");
+  const cell = w.document.querySelector('#table [data-id="cafe"]').cells[8];
+  equal([cell.textContent, cell.dataset.words], ["Dec 27, 2026", "Added Dec 27, 2026"]);
+  for (const [code, words] of [["ru", "Добавлено 27 дек. 2026 г."], ["es", "Añadido el 27 dic 2026"]]) {
+    choose(w, code);
+    await until(() => w.eval("namesLanguage") === code);
+    equal(day().replace(/\s/g, " "), words);
+  }
+});
+
+test("a catalog from before the dates works", async w => {      // a browser may keep one for some minutes
+  await openedCatalog(w, { list: pictures.map(({ added, ...rest }) => rest) });
+  set(w, "orderBy", "added");
+  equal(cards(w), ["sunrise", "roofs", "rye-24", "rye-36", "cafe"]);
+  equal(w.document.querySelectorAll(".added").length, 0);
 });
 
 test("both views share filters and order", async w => {
@@ -621,7 +657,7 @@ test("both views share filters and order", async w => {
   equal([shown(by(w, "gallery")), shown(by(w, "table"))], [false, true]);
   equal(rows(w), ["sunrise", "rye-24", "rye-36"]);
   const cells = [...w.document.querySelector('#table [data-id="rye-24"]').cells].slice(1).map(cell => cell.textContent);
-  equal(cells, ["Rye", "Ivan Shishkin", "Painting", "Landscape", "Fields", "24", "Medium"]);
+  equal(cells, ["Rye", "Ivan Shishkin", "Painting", "Landscape", "Fields", "24", "Medium", "Dec 26, 2026"]);
   equal(w.document.querySelector('#table [data-id="rye-24"] [data-words]').textContent, "24");
 });
 
@@ -793,7 +829,7 @@ test("a page from disk explains itself in every language", async w => {
 
 // The words on the page that do not come from the table, apart from names out of kits and catalogs.
 function strayWords(w) {
-  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "one.json", "Rye, Ivan Shishkin", "A4", "Letter", "A3", "Tabloid", ...pictures.flatMap(p => [p.name, p.artist, p.collection])]);
+  const own = new Set([...w.eval("Object.values(LANGUAGES)"), "Red", "Blue", "one.json", "Rye, Ivan Shishkin", "A4", "Letter", "A3", "Tabloid", ...pictures.flatMap(p => [p.name, p.artist, p.collection, w.dayOf(p)])]);
   const seen = [w.document.title];
   for (const element of w.document.querySelectorAll("body, body *:not(script)")) {
     for (const node of element.childNodes) if (node.nodeType === 3) seen.push(node.data);
@@ -2089,6 +2125,16 @@ test("the catalog fits a phone", async w => {
   equal(text(w, "moreFilters"), "Filters (1)");
   size(w, ...SIZES.laptop);
   equal([shown(by(w, "findKind")), shown(by(w, "moreFilters"))], [true, false]);
+});
+
+test("the table becomes a list before its columns lack room", async w => {
+  await openedCatalog(w);
+  by(w, "viewTable").click();
+  for (const [width, isTable] of [[1024, true], [1000, false], [820, false]]) {
+    size(w, width, 760);
+    const day = w.document.querySelector('#table [data-id="cafe"] td:last-child');
+    equal([width, shown(heading(w, "added")), shown(day), by(w, "table").scrollWidth <= by(w, "table").clientWidth], [width, isTable, true, true]);
+  }
 });
 
 // ---------------------------------------------------------------- names in the chosen language
